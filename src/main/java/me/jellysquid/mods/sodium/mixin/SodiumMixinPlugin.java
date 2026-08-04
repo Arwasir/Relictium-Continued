@@ -23,13 +23,27 @@ public class SodiumMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         try {
-            this.config = SodiumConfig.load(new File(".").toPath().resolve("config").resolve(Relictium.MODID + "-mixins.properties").toFile());
+            File configFile = resolveConfigFile();
+            this.config = SodiumConfig.load(configFile);
         } catch (Exception e) {
             throw new RuntimeException("Could not load configuration file for " + Relictium.MODNAME, e);
         }
 
         this.logger.info("Loaded configuration file for " + Relictium.MODNAME + ": {} options available, {} override(s) found",
                 this.config.getOptionCount(), this.config.getOptionOverrideCount());
+    }
+
+    private static File resolveConfigFile() {
+        // Try to resolve config from the game directory
+        // new File(".") works in Forge as it sets the working directory to the game root
+        File gameDir = new File(".");
+        File configDir = new File(gameDir, "config");
+
+        if (!configDir.exists()) {
+            configDir.mkdirs();
+        }
+
+        return new File(configDir, Relictium.MODID + "-mixins.properties");
     }
 
     @Override

@@ -39,8 +39,8 @@ public abstract class ChunkShaderFogComponent {
         @Override
         public void setup() {
             final float[] fc = FogHelper.getFogColor();
-            GL20.glUniform4f(this.uFogColor, fc[0], fc[1], fc[2], fc[3]);
-            GL20.glUniform1f(this.uFogDensity, FogHelper.getFogDensity());
+            if (this.uFogColor >= 0) GL20.glUniform4f(this.uFogColor, fc[0], fc[1], fc[2], fc[3]);
+            if (this.uFogDensity >= 0) GL20.glUniform1f(this.uFogDensity, FogHelper.getFogDensity());
         }
     }
 
@@ -61,9 +61,9 @@ public abstract class ChunkShaderFogComponent {
             float start = FogHelper.getFogStart();
             float[] color = FogHelper.getFogColor();
 
-            GL20.glUniform4f(this.uFogColor, color[0], color[1], color[2], color[3]);
-            GL20.glUniform1f(this.uFogLength, end - start);
-            GL20.glUniform1f(this.uFogEnd, end);
+            if (this.uFogColor >= 0) GL20.glUniform4f(this.uFogColor, color[0], color[1], color[2], color[3]);
+            if (this.uFogLength >= 0) GL20.glUniform1f(this.uFogLength, end - start);
+            if (this.uFogEnd >= 0) GL20.glUniform1f(this.uFogEnd, end);
         }
     }
 

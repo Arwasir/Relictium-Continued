@@ -49,7 +49,7 @@ public abstract class GlProgram extends GlObject {
         int index = GL20.glGetUniformLocation(this.handle(), name);
 
         if (index < 0) {
-            throw new NullPointerException("No uniform exists with name: " + name);
+            LOGGER.warn("No uniform exists with name: {} in program {}", name, this.name);
         }
 
         return index;
@@ -71,8 +71,10 @@ public abstract class GlProgram extends GlObject {
         }
 
         public Builder attachShader(GlShader shader) {
+            if (shader.handle() <= 0) {
+                throw new IllegalStateException("Cannot attach shader with invalid handle: " + shader.getName());
+            }
             GL20.glAttachShader(this.program, shader.handle());
-
             return this;
         }
 

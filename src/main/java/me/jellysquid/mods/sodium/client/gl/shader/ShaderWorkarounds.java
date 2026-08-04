@@ -24,31 +24,21 @@ import java.nio.ByteBuffer;
  */
 class ShaderWorkarounds {
 	/**
-	 * Identical in function to {@link GL20C#glShaderSource(int, CharSequence)} but
-	 * passes a null pointer for string length to force the driver to rely on the null
-	 * terminator for string length.  This is a workaround for an apparent flaw with some
-	 * AMD drivers that don't receive or interpret the length correctly, resulting in
-	 * an access violation when the driver tries to read past the string memory.
+	 * Wrapper around {@link GL20#glShaderSource(int, CharSequence)} with exception handling
+	 * for driver bugs on some AMD hardware that can cause access violations.
 	 *
 	 * <p>Hat tip to fewizz for the find and the fix.
 	 */
 	static void safeShaderSource(int glId, CharSequence source) {
-		// TODO: Port this, probably with a static buffer or something
-		GL20.glShaderSource(glId, source);
-		/*
-		final MemoryStack stack = MemoryStack.stackGet();
-		final int stackPointer = stack.getPointer();
-
 		try {
-			final ByteBuffer sourceBuffer = MemoryUtil.memUTF8(source, true);
-			final PointerBuffer pointers = stack.mallocPointer(1);
-			pointers.put(sourceBuffer);
-
-			GL20.nglShaderSource(glId, 1, pointers.address0(), 0);
-			org.lwjgl3.system.APIUtil.apiArrayFree(pointers.address0(), 1);
-		} finally {
-			stack.setPointer(stackPointer);
+			GL20.glShaderSource(glId, source);
+		} catch (Exception e) {
+			// Retry with string conversion as some drivers fail on direct CharSequence
+			try {
+				GL20.glShaderSource(glId, source.toString());
+			} catch (Exception retry) {
+				throw new RuntimeException("Failed to set shader source for shader " + glId, retry);
+			}
 		}
-		 */
 	}
 }

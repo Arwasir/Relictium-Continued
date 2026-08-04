@@ -71,7 +71,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
     /**
      * Instantiates Sodium's world renderer. This should be called at the time of the world renderer initialization.
      */
-    public static SodiumWorldRenderer create() {
+    public static synchronized SodiumWorldRenderer create() {
         if (instance == null) {
             instance = new SodiumWorldRenderer(Minecraft.getMinecraft());
         }
@@ -153,6 +153,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * @return The number of chunk renders which are visible in the current camera's frustum
      */
     public int getVisibleChunkCount() {
+        if (this.chunkRenderManager == null) {
+            return 0;
+        }
         return this.chunkRenderManager.getVisibleChunkCount();
     }
 
@@ -170,17 +173,24 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * @return True if no chunks are pending rebuilds
      */
     public boolean isTerrainRenderComplete() {
+        if (this.chunkRenderManager == null) {
+            return true;
+        }
         return this.chunkRenderManager.isBuildComplete();
     }
 
     // We'll keep it to have compatibility with Oculus' older versions
-    public static boolean hasChanges = false;
+    public static volatile boolean hasChanges = false;
     
     /**
      * Called prior to any chunk rendering in order to update necessary state.
      */
     public void updateChunks(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator) {
         this.frustum = frustum;
+
+        if (this.chunkRenderManager == null) {
+            return;
+        }
 
         this.useEntityCulling = Relictium.options().advanced.useEntityCulling;
 
@@ -244,6 +254,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * Performs a render pass for the given {@link BlockRenderLayer} and draws all visible chunks for it.
      */
     public void drawChunkLayer(BlockRenderLayer renderLayer, double x, double y, double z) {
+        if (this.chunkRenderManager == null || this.renderPassManager == null) {
+            return;
+        }
         BlockRenderPass pass = this.renderPassManager.getRenderPassForLayer(renderLayer);
         // TODO startDrawing/endDrawing are handled by 1.12 already
         //pass.startDrawing();
@@ -351,6 +364,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
     }
 
     public void renderTileEntities(float partialTicks, Map<Integer, DestroyBlockProgress> damagedBlocks) {
+        if (this.chunkRenderManager == null) {
+            return;
+        }
         int pass = MinecraftForgeClient.getRenderPass();
         TileEntityRendererDispatcher.instance.preDrawBatch();
         for (TileEntity tileEntity : this.chunkRenderManager.getVisibleBlockEntities()) {
@@ -469,6 +485,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
     public String getChunksDebugString() {
         // C: visible/total
+        if (this.chunkRenderManager == null) {
+            return "C: 0/0 Q: 0+0i ";
+        }
         return String.format("C: %s/%s Q: %s+%si ", this.chunkRenderManager.getVisibleChunkCount(), this.chunkRenderManager.getTotalSections(), this.chunkRenderManager.getRebuildQueueSize(), this.chunkRenderManager.getImportantRebuildQueueSize());
     }
 
@@ -496,7 +515,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * Schedules a chunk rebuild for the render belonging to the given chunk section position.
      */
     public void scheduleRebuildForChunk(int x, int y, int z, boolean important) {
-        this.chunkRenderManager.scheduleRebuild(x, y, z, important);
+        if (this.chunkRenderManager != null) {
+            this.chunkRenderManager.scheduleRebuild(x, y, z, important);
+        }
     }
 
     public ChunkRenderBackend<?> getChunkRenderer() {

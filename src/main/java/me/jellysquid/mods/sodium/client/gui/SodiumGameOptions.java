@@ -21,6 +21,7 @@ public class SodiumGameOptions {
     public final AdvancedSettings advanced = new AdvancedSettings();
     public final PerformanceSettings performance = new PerformanceSettings();
     public final NotificationSettings notifications = new NotificationSettings();
+    public final IrisSettings iris = new IrisSettings();
 
     private Path configPath;
 
@@ -61,6 +62,16 @@ public class SodiumGameOptions {
 
     public static class NotificationSettings {
         public boolean hideDonationButton = false;
+    }
+
+    public static class IrisSettings {
+        public boolean enableShaders = false;
+        public int shadowQuality = 2;
+        public int shadowDistance = 128;
+        public boolean enablePBR = false;
+        public boolean enableAmbientOcclusion = true;
+        public boolean enableShadowCulling = true;
+        public String shaderPackPath = "";
     }
 
     public enum GraphicsQuality implements FormattedTextProvider {

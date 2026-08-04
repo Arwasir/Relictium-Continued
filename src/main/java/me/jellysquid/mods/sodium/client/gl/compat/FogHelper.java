@@ -11,6 +11,7 @@ import org.lwjgl.opengl.GL11;
 public class FogHelper {
     private static final float FAR_PLANE_THRESHOLD_EXP = (float) Math.log(1.0f / 0.0019f);
     private static final float FAR_PLANE_THRESHOLD_EXP2 = MathHelper.sqrt(FAR_PLANE_THRESHOLD_EXP);
+    private static final float[] CACHED_FOG_COLOR = new float[4];
 
     public static float getFogEnd() {
     	return GlStateManager.fogState.end;
@@ -61,6 +62,10 @@ public class FogHelper {
     
     public static float[] getFogColor() {
         EntityRenderer entityRenderer = Minecraft.getMinecraft().entityRenderer;
-    	return new float[]{entityRenderer.fogColorRed, entityRenderer.fogColorGreen, entityRenderer.fogColorBlue, 1.0F};
+        CACHED_FOG_COLOR[0] = entityRenderer.fogColorRed;
+        CACHED_FOG_COLOR[1] = entityRenderer.fogColorGreen;
+        CACHED_FOG_COLOR[2] = entityRenderer.fogColorBlue;
+        CACHED_FOG_COLOR[3] = 1.0F;
+        return CACHED_FOG_COLOR;
     }
 }

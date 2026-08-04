@@ -5,6 +5,7 @@ import me.jellysquid.mods.sodium.client.gl.buffer.GlBuffer;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlBufferTarget;
 import net.minecraft.client.renderer.GlStateManager;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
 import java.util.Arrays;
@@ -17,6 +18,9 @@ public class GlStateTracker {
 
     private int vertexArrayState;
     private int vertexArrayRestoreState;
+
+    private int programState;
+    private int programRestoreState;
 
     public GlStateTracker() {
         this.clearRestoreState();
@@ -54,6 +58,18 @@ public class GlStateTracker {
         return prevArray != array;
     }
 
+    public boolean makeProgramActive(int program) {
+        int prevProgram = this.programState;
+
+        if (prevProgram == UNASSIGNED_HANDLE) {
+            this.programRestoreState = GlStateManager.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        }
+
+        this.programState = program;
+
+        return prevProgram != program;
+    }
+
     public void applyRestoreState() {
         for (int i = 0; i < GlBufferTarget.COUNT; i++) {
             if (this.bufferState[i] != this.bufferRestoreState[i] &&
@@ -66,6 +82,11 @@ public class GlStateTracker {
                 this.vertexArrayRestoreState != UNASSIGNED_HANDLE) {
             GL30.glBindVertexArray(this.vertexArrayRestoreState);
         }
+
+        if (this.programState != this.programRestoreState &&
+                this.programRestoreState != UNASSIGNED_HANDLE) {
+            GL20.glUseProgram(this.programRestoreState);
+        }
     }
 
     public void clearRestoreState() {
@@ -74,5 +95,8 @@ public class GlStateTracker {
 
         this.vertexArrayState = UNASSIGNED_HANDLE;
         this.vertexArrayRestoreState = UNASSIGNED_HANDLE;
+
+        this.programState = UNASSIGNED_HANDLE;
+        this.programRestoreState = UNASSIGNED_HANDLE;
     }
 }

@@ -4,5 +4,7 @@ public enum ChunkMeshAttribute {
     POSITION,
     COLOR,
     TEXTURE,
-    LIGHT
+    LIGHT,
+    NORMAL,
+    TANGENT
 }

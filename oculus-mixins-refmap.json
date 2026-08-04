@@ -1,0 +1,220 @@
+{
+  "mappings": {
+    "net/coderbot/iris/compat/sodium/mixin/options/MixinSodiumOptionsGUI": {
+      "<init>": "Lme/jellysquid/mods/sodium/client/gui/SodiumOptionsGUI;<init>(Lnet/minecraft/client/gui/GuiScreen;)V"
+    },
+    "net/coderbot/iris/compat/sodium/mixin/shader_overrides/ShaderTypeAccessor": {
+      "<init>": "<init>"
+    },
+    "net/coderbot/iris/compat/sodium/mixin/shadow_map/MixinChunkRenderManager": {
+      "<init>": "Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderManager;<init>(Lme/jellysquid/mods/sodium/client/render/SodiumWorldRenderer;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderBackend;Lme/jellysquid/mods/sodium/client/render/chunk/passes/BlockRenderPassManager;Lnet/minecraft/client/multiplayer/WorldClient;I)V"
+    },
+    "net/coderbot/iris/compat/sodium/mixin/vertex_format/ChunkMeshAttributeAccessor": {
+      "<init>": "<init>"
+    },
+    "net/coderbot/iris/compat/sodium/mixin/vertex_format/GlVertexAttributeFormatAccessor": {
+      "<init>": "<init>"
+    },
+    "net/coderbot/iris/mixin/GameRendererAccessor": {
+      "hurtCameraEffect": "func_78482_e(F)V",
+      "orientCamera": "func_78467_g(F)V",
+      "renderHand": "field_175074_C:Z"
+    },
+    "net/coderbot/iris/mixin/GlStateManagerAccessor": {
+      "activeTextureUnit": "field_179162_o:I",
+      "alphaState": "field_179160_a:Lnet/minecraft/client/renderer/GlStateManager$AlphaState;",
+      "blendState": "field_179157_e:Lnet/minecraft/client/renderer/GlStateManager$BlendState;",
+      "colorMaskState": "field_179171_s:Lnet/minecraft/client/renderer/GlStateManager$ColorMask;",
+      "depthState": "field_179154_f:Lnet/minecraft/client/renderer/GlStateManager$DepthState;",
+      "fogState": "field_179155_g:Lnet/minecraft/client/renderer/GlStateManager$FogState;",
+      "textureState": "field_179174_p:[Lnet/minecraft/client/renderer/GlStateManager$TextureState;"
+    },
+    "net/coderbot/iris/mixin/LightTextureAccessor": {
+      "lightmapTexture": "field_78513_d:Lnet/minecraft/client/renderer/texture/DynamicTexture;"
+    },
+    "net/coderbot/iris/mixin/MixinCrashReport": {
+      "<init>": "Lnet/minecraft/crash/CrashReport;<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"
+    },
+    "net/coderbot/iris/mixin/MixinDebugScreenOverlay": {
+      "getDebugInfoRight": "Lnet/minecraft/client/gui/GuiOverlayDebug;func_175238_c()Ljava/util/List;"
+    },
+    "net/coderbot/iris/mixin/MixinFogRenderer": {
+      "setupFogColor": "Lnet/minecraft/client/renderer/EntityRenderer;func_191514_d(Z)V"
+    },
+    "net/coderbot/iris/mixin/MixinGameRenderer": {
+      "<init>": "Lnet/minecraft/client/renderer/EntityRenderer;<init>(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/resources/IResourceManager;)V"
+    },
+    "net/coderbot/iris/mixin/MixinGameRenderer_NightVisionCompat": {
+      "Lnet/minecraft/potion/PotionEffect;getDuration()I": "Lnet/minecraft/potion/PotionEffect;func_76459_b()I",
+      "getNightVisionBrightness": "Lnet/minecraft/client/renderer/EntityRenderer;func_180438_a(Lnet/minecraft/entity/EntityLivingBase;F)F"
+    },
+    "net/coderbot/iris/mixin/MixinGlStateManager_AlphaTestOverride": {
+      "alphaFunc": "Lnet/minecraft/client/renderer/GlStateManager;func_179092_a(IF)V",
+      "disableAlpha": "Lnet/minecraft/client/renderer/GlStateManager;func_179118_c()V",
+      "enableAlpha": "Lnet/minecraft/client/renderer/GlStateManager;func_179141_d()V"
+    },
+    "net/coderbot/iris/mixin/MixinGlStateManager_BlendOverride": {
+      "blendFunc": "Lnet/minecraft/client/renderer/GlStateManager;func_187401_a(Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;)V",
+      "disableBlend": "Lnet/minecraft/client/renderer/GlStateManager;func_179084_k()V",
+      "enableBlend": "Lnet/minecraft/client/renderer/GlStateManager;func_179147_l()V",
+      "tryBlendFuncSeparate": "Lnet/minecraft/client/renderer/GlStateManager;func_187428_a(Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;)V"
+    },
+    "net/coderbot/iris/mixin/MixinGlStateManager_DepthColorOverride": {
+      "colorMask": "Lnet/minecraft/client/renderer/GlStateManager;func_179135_a(ZZZZ)V",
+      "depthMask": "Lnet/minecraft/client/renderer/GlStateManager;func_179132_a(Z)V"
+    },
+    "net/coderbot/iris/mixin/MixinItemInHandRenderer": {
+      "renderArmFirstPerson": "Lnet/minecraft/client/renderer/ItemRenderer;func_187456_a(FFLnet/minecraft/util/EnumHandSide;)V"
+    },
+    "net/coderbot/iris/mixin/MixinMaxFpsCrashFix": {
+      "loadOptions": "Lnet/minecraft/client/settings/GameSettings;func_74300_a()V"
+    },
+    "net/coderbot/iris/mixin/MixinMinecraft_PipelineManagement": {
+      "loadWorld(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V": "Lnet/minecraft/client/Minecraft;func_71353_a(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V"
+    },
+    "net/coderbot/iris/mixin/MixinOptions_Entrypoint": {
+      "loadOptions": "Lnet/minecraft/client/settings/GameSettings;func_74300_a()V"
+    },
+    "net/coderbot/iris/mixin/MixinRenderTarget": {
+      "deleteFramebuffer": "Lnet/minecraft/client/shader/Framebuffer;func_147608_a()V"
+    },
+    "net/coderbot/iris/mixin/MixinTitleScreen": {
+      "initGui": "Lnet/minecraft/client/gui/GuiMainMenu;func_73866_w_()V"
+    },
+    "net/coderbot/iris/mixin/MixinTweakFarPlane": {
+      "Lnet/minecraft/client/renderer/EntityRenderer;farPlaneDistance:F": "Lnet/minecraft/client/renderer/EntityRenderer;field_78530_s:F"
+    },
+    "net/coderbot/iris/mixin/gui/MixinGui": {
+      "renderGameOverlay": "Lnet/minecraft/client/gui/GuiIngame;func_175180_a(F)V",
+      "renderVignette": "Lnet/minecraft/client/gui/GuiIngame;func_180480_a(FLnet/minecraft/client/gui/ScaledResolution;)V"
+    },
+    "net/coderbot/iris/mixin/gui/MixinVideoSettingsScreen": {
+      "initGui": "Lnet/minecraft/client/gui/GuiVideoSettings;func_73866_w_()V"
+    },
+    "net/coderbot/iris/mixin/optimized_stitching/MixinStitcher": {
+      "net.minecraft.client.renderer.texture.Stitcher": "net/minecraft/client/renderer/texture/Stitcher"
+    },
+    "net/coderbot/iris/mixin/texture/MixinAbstractTexture": {
+      "getGlTextureId()I": "Lnet/minecraft/client/renderer/texture/AbstractTexture;func_110552_b()I"
+    },
+    "net/coderbot/iris/mixin/texture/TextureAtlasSpriteAccessor": {
+      "net.minecraft.client.renderer.texture.TextureAtlasSprite": "net/minecraft/client/renderer/texture/TextureAtlasSprite"
+    },
+    "net/coderbot/iris/mixin/vertices/immediate/MixinBufferSource": {
+      "net.minecraft.client.renderer.BufferBuilder": "net/minecraft/client/renderer/BufferBuilder"
+    },
+    "net/coderbot/iris/mixin/vertices/immediate/MixinLevelRenderer": {
+      "net.minecraft.client.renderer.RenderGlobal": "net/minecraft/client/renderer/RenderGlobal"
+    }
+  },
+  "data": {
+    "searge": {
+      "net/coderbot/iris/compat/sodium/mixin/options/MixinSodiumOptionsGUI": {
+        "<init>": "Lme/jellysquid/mods/sodium/client/gui/SodiumOptionsGUI;<init>(Lnet/minecraft/client/gui/GuiScreen;)V"
+      },
+      "net/coderbot/iris/compat/sodium/mixin/shader_overrides/ShaderTypeAccessor": {
+        "<init>": "<init>"
+      },
+      "net/coderbot/iris/compat/sodium/mixin/shadow_map/MixinChunkRenderManager": {
+        "<init>": "Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderManager;<init>(Lme/jellysquid/mods/sodium/client/render/SodiumWorldRenderer;Lme/jellysquid/mods/sodium/client/render/chunk/ChunkRenderBackend;Lme/jellysquid/mods/sodium/client/render/chunk/passes/BlockRenderPassManager;Lnet/minecraft/client/multiplayer/WorldClient;I)V"
+      },
+      "net/coderbot/iris/compat/sodium/mixin/vertex_format/ChunkMeshAttributeAccessor": {
+        "<init>": "<init>"
+      },
+      "net/coderbot/iris/compat/sodium/mixin/vertex_format/GlVertexAttributeFormatAccessor": {
+        "<init>": "<init>"
+      },
+      "net/coderbot/iris/mixin/GameRendererAccessor": {
+        "hurtCameraEffect": "func_78482_e(F)V",
+        "orientCamera": "func_78467_g(F)V",
+        "renderHand": "field_175074_C:Z"
+      },
+      "net/coderbot/iris/mixin/GlStateManagerAccessor": {
+        "activeTextureUnit": "field_179162_o:I",
+        "alphaState": "field_179160_a:Lnet/minecraft/client/renderer/GlStateManager$AlphaState;",
+        "blendState": "field_179157_e:Lnet/minecraft/client/renderer/GlStateManager$BlendState;",
+        "colorMaskState": "field_179171_s:Lnet/minecraft/client/renderer/GlStateManager$ColorMask;",
+        "depthState": "field_179154_f:Lnet/minecraft/client/renderer/GlStateManager$DepthState;",
+        "fogState": "field_179155_g:Lnet/minecraft/client/renderer/GlStateManager$FogState;",
+        "textureState": "field_179174_p:[Lnet/minecraft/client/renderer/GlStateManager$TextureState;"
+      },
+      "net/coderbot/iris/mixin/LightTextureAccessor": {
+        "lightmapTexture": "field_78513_d:Lnet/minecraft/client/renderer/texture/DynamicTexture;"
+      },
+      "net/coderbot/iris/mixin/MixinCrashReport": {
+        "<init>": "Lnet/minecraft/crash/CrashReport;<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"
+      },
+      "net/coderbot/iris/mixin/MixinDebugScreenOverlay": {
+        "getDebugInfoRight": "Lnet/minecraft/client/gui/GuiOverlayDebug;func_175238_c()Ljava/util/List;"
+      },
+      "net/coderbot/iris/mixin/MixinFogRenderer": {
+        "setupFogColor": "Lnet/minecraft/client/renderer/EntityRenderer;func_191514_d(Z)V"
+      },
+      "net/coderbot/iris/mixin/MixinGameRenderer": {
+        "<init>": "Lnet/minecraft/client/renderer/EntityRenderer;<init>(Lnet/minecraft/client/Minecraft;Lnet/minecraft/client/resources/IResourceManager;)V"
+      },
+      "net/coderbot/iris/mixin/MixinGameRenderer_NightVisionCompat": {
+        "Lnet/minecraft/potion/PotionEffect;getDuration()I": "Lnet/minecraft/potion/PotionEffect;func_76459_b()I",
+        "getNightVisionBrightness": "Lnet/minecraft/client/renderer/EntityRenderer;func_180438_a(Lnet/minecraft/entity/EntityLivingBase;F)F"
+      },
+      "net/coderbot/iris/mixin/MixinGlStateManager_AlphaTestOverride": {
+        "alphaFunc": "Lnet/minecraft/client/renderer/GlStateManager;func_179092_a(IF)V",
+        "disableAlpha": "Lnet/minecraft/client/renderer/GlStateManager;func_179118_c()V",
+        "enableAlpha": "Lnet/minecraft/client/renderer/GlStateManager;func_179141_d()V"
+      },
+      "net/coderbot/iris/mixin/MixinGlStateManager_BlendOverride": {
+        "blendFunc": "Lnet/minecraft/client/renderer/GlStateManager;func_187401_a(Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;)V",
+        "disableBlend": "Lnet/minecraft/client/renderer/GlStateManager;func_179084_k()V",
+        "enableBlend": "Lnet/minecraft/client/renderer/GlStateManager;func_179147_l()V",
+        "tryBlendFuncSeparate": "Lnet/minecraft/client/renderer/GlStateManager;func_187428_a(Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;Lnet/minecraft/client/renderer/GlStateManager$SourceFactor;Lnet/minecraft/client/renderer/GlStateManager$DestFactor;)V"
+      },
+      "net/coderbot/iris/mixin/MixinGlStateManager_DepthColorOverride": {
+        "colorMask": "Lnet/minecraft/client/renderer/GlStateManager;func_179135_a(ZZZZ)V",
+        "depthMask": "Lnet/minecraft/client/renderer/GlStateManager;func_179132_a(Z)V"
+      },
+      "net/coderbot/iris/mixin/MixinItemInHandRenderer": {
+        "renderArmFirstPerson": "Lnet/minecraft/client/renderer/ItemRenderer;func_187456_a(FFLnet/minecraft/util/EnumHandSide;)V"
+      },
+      "net/coderbot/iris/mixin/MixinMaxFpsCrashFix": {
+        "loadOptions": "Lnet/minecraft/client/settings/GameSettings;func_74300_a()V"
+      },
+      "net/coderbot/iris/mixin/MixinMinecraft_PipelineManagement": {
+        "loadWorld(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V": "Lnet/minecraft/client/Minecraft;func_71353_a(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V"
+      },
+      "net/coderbot/iris/mixin/MixinOptions_Entrypoint": {
+        "loadOptions": "Lnet/minecraft/client/settings/GameSettings;func_74300_a()V"
+      },
+      "net/coderbot/iris/mixin/MixinRenderTarget": {
+        "deleteFramebuffer": "Lnet/minecraft/client/shader/Framebuffer;func_147608_a()V"
+      },
+      "net/coderbot/iris/mixin/MixinTitleScreen": {
+        "initGui": "Lnet/minecraft/client/gui/GuiMainMenu;func_73866_w_()V"
+      },
+      "net/coderbot/iris/mixin/MixinTweakFarPlane": {
+        "Lnet/minecraft/client/renderer/EntityRenderer;farPlaneDistance:F": "Lnet/minecraft/client/renderer/EntityRenderer;field_78530_s:F"
+      },
+      "net/coderbot/iris/mixin/gui/MixinGui": {
+        "renderGameOverlay": "Lnet/minecraft/client/gui/GuiIngame;func_175180_a(F)V",
+        "renderVignette": "Lnet/minecraft/client/gui/GuiIngame;func_180480_a(FLnet/minecraft/client/gui/ScaledResolution;)V"
+      },
+      "net/coderbot/iris/mixin/gui/MixinVideoSettingsScreen": {
+        "initGui": "Lnet/minecraft/client/gui/GuiVideoSettings;func_73866_w_()V"
+      },
+      "net/coderbot/iris/mixin/optimized_stitching/MixinStitcher": {
+        "net.minecraft.client.renderer.texture.Stitcher": "net/minecraft/client/renderer/texture/Stitcher"
+      },
+      "net/coderbot/iris/mixin/texture/MixinAbstractTexture": {
+        "getGlTextureId()I": "Lnet/minecraft/client/renderer/texture/AbstractTexture;func_110552_b()I"
+      },
+      "net/coderbot/iris/mixin/texture/TextureAtlasSpriteAccessor": {
+        "net.minecraft.client.renderer.texture.TextureAtlasSprite": "net/minecraft/client/renderer/texture/TextureAtlasSprite"
+      },
+      "net/coderbot/iris/mixin/vertices/immediate/MixinBufferSource": {
+        "net.minecraft.client.renderer.BufferBuilder": "net/minecraft/client/renderer/BufferBuilder"
+      },
+      "net/coderbot/iris/mixin/vertices/immediate/MixinLevelRenderer": {
+        "net.minecraft.client.renderer.RenderGlobal": "net/minecraft/client/renderer/RenderGlobal"
+      }
+    }
+  }
+}

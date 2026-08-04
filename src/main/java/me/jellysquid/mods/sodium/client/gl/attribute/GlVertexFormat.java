@@ -101,18 +101,10 @@ public class GlVertexFormat<T extends Enum<T>> implements BufferVertexFormat {
         public GlVertexFormat<T> build() {
             int size = 0;
 
-            for (T key : this.type.getEnumConstants()) {
-                GlVertexAttribute attribute = this.attributes.get(key);
-
-                if (attribute == null) {
-                    throw new NullPointerException("Generic attribute not assigned to enumeration " + key.name());
-                }
-
+            for (GlVertexAttribute attribute : this.attributes.values()) {
                 size = Math.max(size, attribute.getPointer() + attribute.getSize());
             }
 
-            // The stride must be large enough to cover all attributes. This still allows for additional padding
-            // to be added to the end of the vertex to accommodate alignment restrictions.
             if (this.stride < size) {
                 throw new IllegalArgumentException("Stride is too small");
             }

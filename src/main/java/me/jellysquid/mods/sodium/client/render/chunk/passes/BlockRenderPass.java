@@ -23,4 +23,8 @@ public enum BlockRenderPass {
     public boolean isTranslucent() {
         return this.translucent;
     }
+
+    public BlockRenderLayer getLayer() {
+        return this.layer;
+    }
 }

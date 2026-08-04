@@ -53,6 +53,7 @@ public class GlShader extends GlObject {
     private static String processShader(String src, ShaderConstants constants) {
         StringBuilder builder = new StringBuilder(src.length());
         boolean patched = false;
+        boolean hasVersion = false;
 
         try (BufferedReader reader = new BufferedReader(new StringReader(src))) {
             String line;
@@ -62,18 +63,30 @@ public class GlShader extends GlObject {
                 builder.append(line).append("\n");
 
                 // Now, see if the line we just wrote declares the version
-                // If we haven't already added our define declarations, add them just after the version declaration
-                if (!patched && line.startsWith("#version")) {
+                if (!hasVersion && line.startsWith("#version")) {
+                    hasVersion = true;
+                }
+
+                // If we have a version line but haven't patched yet, inject defines right after it
+                if (hasVersion && !patched) {
                     for (String macro : constants.getDefineStrings()) {
                         builder.append(macro).append('\n');
                     }
-
-                    // We did our work, don't add them again
                     patched = true;
                 }
             }
         } catch (IOException e) {
             throw new RuntimeException("Could not process shader source", e);
+        }
+
+        // If no #version directive was found, prepend defines at the very beginning
+        if (!patched) {
+            StringBuilder finalBuilder = new StringBuilder(src.length());
+            for (String macro : constants.getDefineStrings()) {
+                finalBuilder.append(macro).append('\n');
+            }
+            finalBuilder.append(builder);
+            return finalBuilder.toString();
         }
 
         return builder.toString();

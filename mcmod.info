@@ -1,0 +1,12 @@
+[{
+	"modid": "vintagium",
+	"name": "Relictium",
+	"version": "1.2.0",
+	"mcversion": "1.12.2",
+	"description": "Relictium is a fork of Vintagium, which is a fork of Sodium ported to Forge for Minecraft 1.12.2. This is an optimization mod for Minecraft 1.12.2 that improves performance by rewriting the rendering engine.",
+	"authorList": ["TheMade4,  Asek3,  NanoLive,  embeddedt,  CaffeineMC"],
+	"credits": "",
+	"url": "https://github.com/TheMade4/Relictium",
+	"updateJSON": "",
+	"logoFile": "assets/relictium/logo.png"
+}]

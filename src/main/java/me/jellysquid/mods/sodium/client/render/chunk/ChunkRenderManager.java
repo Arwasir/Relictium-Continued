@@ -14,6 +14,7 @@ import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawChunkRenderBackend;
+import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuilder;
 import me.jellysquid.mods.sodium.client.render.chunk.cull.ChunkCuller;
@@ -431,7 +432,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     private ChunkRenderContainer<T> createChunkRender(ChunkRenderColumn<T> column, int x, int y, int z) {
         ChunkRenderContainer<T> render = new ChunkRenderContainer<>(this.backend, this.renderer, x, y, z, column);
-        final ExtendedBlockStorage array = this.world.getChunk(x, z).getBlockStorageArray()[y];
+
+        net.minecraft.world.chunk.Chunk chunk = this.world.getChunk(x, z);
+        ExtendedBlockStorage[] storageArray = chunk.getBlockStorageArray();
+        ExtendedBlockStorage array = (storageArray != null && y >= 0 && y < storageArray.length) ? storageArray[y] : null;
 
         if (array == null || array.isEmpty()) {
             render.setData(ChunkRenderData.EMPTY);
@@ -451,15 +455,28 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         RenderDevice device = RenderDevice.INSTANCE;
         CommandList commandList = device.createCommandList();
 
-        this.backend.begin();
-        // Ensure multidraw regions are ordered appropriately
-        if(this.backend instanceof MultidrawChunkRenderBackend) {
-            ((MultidrawChunkRenderBackend) this.backend).setReverseRegions(pass.isTranslucent());
+        try {
+            if (this.backend instanceof ChunkRenderShaderBackend) {
+                ((ChunkRenderShaderBackend<?>) this.backend).begin(pass);
+            } else {
+                this.backend.begin();
+            }
+            // Ensure multidraw regions are ordered appropriately
+            if(this.backend instanceof MultidrawChunkRenderBackend) {
+                ((MultidrawChunkRenderBackend) this.backend).setReverseRegions(pass.isTranslucent());
+            }
+            this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
+            this.backend.end();
+        } catch (Exception e) {
+            Relictium.logger().error("Error rendering chunk layer: {}", pass, e);
+            try {
+                this.backend.end();
+            } catch (Exception endException) {
+                // Suppress end() errors if begin() already failed
+            }
+        } finally {
+            commandList.flush();
         }
-        this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
-        this.backend.end();
-
-        commandList.flush();
     }
 
     public void tickVisibleRenders() {

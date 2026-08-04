@@ -110,7 +110,7 @@ public abstract class MixinWorldRenderer {
 
         this.mc.entityRenderer.disableLightmap();
 
-        return 1;
+        return pass;
     }
 
     /**
@@ -121,7 +121,7 @@ public abstract class MixinWorldRenderer {
     public void setupTerrain(Entity entity, double tick, ICamera camera, int frame, boolean spectator) {
         RenderDevice.enterManagedCode();
 
-        boolean hasForcedFrustum = false;
+        boolean hasForcedFrustum = frame == this.mc.gameSettings.renderDistanceChunks;
         try {
             this.renderer.updateChunks((Frustum) camera, (float)tick, hasForcedFrustum, frame, spectator);
         } finally {

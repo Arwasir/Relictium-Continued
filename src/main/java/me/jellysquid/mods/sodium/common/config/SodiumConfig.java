@@ -61,6 +61,9 @@ public class SodiumConfig {
         this.addMixinRule("features.texture_tracking", true);
         this.addMixinRule("features.world_ticking", true);
         this.addMixinRule("features.fast_biome_colors", true);
+
+        // Shader pipeline mixin rules
+        this.addMixinRule("features.shader_pipeline", true);
     }
 
     /**
