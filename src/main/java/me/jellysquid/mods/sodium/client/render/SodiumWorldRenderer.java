@@ -17,6 +17,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.format.DefaultModelVertexFo
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPassManager;
 import me.jellysquid.mods.sodium.client.render.pipeline.context.ChunkRenderCacheShared;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import me.jellysquid.mods.sodium.client.util.math.FrustumExtended;
 import me.jellysquid.mods.sodium.client.world.ChunkStatusListener;
 import me.jellysquid.mods.sodium.client.world.ChunkStatusListenerManager;
@@ -192,6 +193,8 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
             return;
         }
 
+        long updateStart = FrameProfiler.begin();
+
         this.useEntityCulling = Relictium.options().advanced.useEntityCulling;
 
         if (this.client.gameSettings.renderDistanceChunks != this.renderDistance) {
@@ -232,12 +235,16 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
         profiler.endStartSection("chunk_update");
 
+        long chunkUpdateStart = FrameProfiler.begin();
         this.chunkRenderManager.updateChunks();
+        FrameProfiler.add(FrameProfiler.CHUNK_UPDATE, chunkUpdateStart);
 
         if (!hasForcedFrustum && this.chunkRenderManager.isDirty()) {
             profiler.endStartSection("chunk_graph_rebuild");
 
+            long cullStart = FrameProfiler.begin();
             this.chunkRenderManager.update(ticks, (FrustumExtended) frustum, frame, spectator);
+            FrameProfiler.add(FrameProfiler.CULL_TOTAL, cullStart);
         }
 
         profiler.endStartSection("visible_chunk_tick");
@@ -248,6 +255,8 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
         // TODO distance checking option
         Entity.setRenderDistanceWeight(MathHelper.clamp((double) this.client.gameSettings.renderDistanceChunks / 8.0D, 1.0D, 2.5D) * 2000);
+
+        FrameProfiler.add(FrameProfiler.UPDATE, updateStart);
     }
 
     /**

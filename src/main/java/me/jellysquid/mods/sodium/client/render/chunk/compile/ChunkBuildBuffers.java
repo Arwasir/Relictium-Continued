@@ -16,6 +16,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPassManager;
 import me.jellysquid.mods.sodium.client.util.BufferSizeUtil;
 import me.jellysquid.mods.sodium.client.util.EnumUtil;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.util.BlockRenderLayer;
 
@@ -109,6 +110,7 @@ public class ChunkBuildBuffers {
         }
 
         ByteBuffer buffer = GLAllocation.createDirectByteBuffer(bufferLen);
+        FrameProfiler.addDirectBytes(bufferLen);
 
         for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
             BufferSlice slice = entry.getValue();

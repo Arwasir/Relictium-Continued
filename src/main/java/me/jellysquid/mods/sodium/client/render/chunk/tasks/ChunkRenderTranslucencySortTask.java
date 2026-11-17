@@ -13,6 +13,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.pipeline.context.ChunkRenderCacheLocal;
 import me.jellysquid.mods.sodium.client.util.task.CancellationSource;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -65,6 +66,7 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
 
                 // Make a snapshot of the translucency data to sort
                 ByteBuffer sortedData = GLAllocation.createDirectByteBuffer(translucencyData.capacity());
+                FrameProfiler.addDirectBytes(translucencyData.capacity());
                 synchronized (translucencyData) {
                     sortedData.put(translucencyData);
                     translucencyData.position(0);

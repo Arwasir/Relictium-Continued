@@ -1,6 +1,7 @@
 package me.jellysquid.mods.sodium.client.model.vertex.buffer;
 
 import me.jellysquid.mods.sodium.client.gl.attribute.BufferVertexFormat;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.renderer.GLAllocation;
 
 import java.nio.ByteBuffer;
@@ -16,6 +17,7 @@ public class VertexBufferBuilder implements VertexBufferView {
         this.vertexFormat = vertexFormat;
 
         this.buffer = GLAllocation.createDirectByteBuffer(initialCapacity);
+        FrameProfiler.addDirectBytes(initialCapacity);
         this.capacity = initialCapacity;
         this.writerOffset = 0;
     }
@@ -26,6 +28,7 @@ public class VertexBufferBuilder implements VertexBufferView {
 
         // Allocate a new buffer and copy the old buffer's contents into it
         ByteBuffer buffer = GLAllocation.createDirectByteBuffer(cap);
+        FrameProfiler.addDirectBytes(cap);
         buffer.put(this.buffer);
         buffer.position(0);
 

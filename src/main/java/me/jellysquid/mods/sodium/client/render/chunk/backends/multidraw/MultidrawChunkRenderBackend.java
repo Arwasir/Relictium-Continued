@@ -31,6 +31,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.region.ChunkRegion;
 import me.jellysquid.mods.sodium.client.render.chunk.region.ChunkRegionManager;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderBindingPoints;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.Util;
 import net.minecraft.util.text.TextFormatting;
@@ -209,15 +210,26 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     @Override
     public void render(CommandList commandList, ChunkRenderListIterator<MultidrawGraphicsState> renders, ChunkCameraContext camera) {
+        long setupStart = FrameProfiler.begin();
+
         this.bufferManager.cleanup();
 
         this.setupDrawBatches(commandList, renders, camera);
+
+        FrameProfiler.add(FrameProfiler.DRAW_SETUP, setupStart);
+
+        long commandStart = FrameProfiler.begin();
+
         this.buildCommandBuffer();
 
         if (this.commandBuffer != null) {
             commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandBuffer);
             commandList.uploadData(this.commandBuffer, this.commandClientBufferBuilder.getBuffer());
         }
+
+        FrameProfiler.add(FrameProfiler.DRAW_COMMANDS, commandStart);
+
+        long drawStart = FrameProfiler.begin();
 
         long pointer = 0L;
         ByteBuffer pointerBuffer;
@@ -250,6 +262,8 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         }
         if (pointerBuffer != null)
             pointerBuffer.position(originalPointerBufferPos);
+
+        FrameProfiler.add(FrameProfiler.DRAW_GL, drawStart);
 
         this.pendingBatches.clear();
     }

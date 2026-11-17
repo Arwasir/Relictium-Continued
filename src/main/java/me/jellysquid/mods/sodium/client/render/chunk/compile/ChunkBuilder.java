@@ -13,6 +13,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.tasks.ChunkRenderEmptyBuild
 import me.jellysquid.mods.sodium.client.render.chunk.tasks.ChunkRenderRebuildTask;
 import me.jellysquid.mods.sodium.client.render.chunk.tasks.ChunkRenderTranslucencySortTask;
 import me.jellysquid.mods.sodium.client.render.pipeline.context.ChunkRenderCacheLocal;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import me.jellysquid.mods.sodium.client.util.task.CancellationSource;
 import me.jellysquid.mods.sodium.client.world.WorldSlice;
 import me.jellysquid.mods.sodium.client.world.cloned.ChunkRenderContext;
@@ -391,6 +392,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
                 ChunkBuildResult<T> result;
 
+                long buildStart = FrameProfiler.beginBuild();
+
                 try {
                     // Perform the build task with this worker's local resources and obtain the result
                     result = job.task.performBuild(this.cache, this.bufferCache, job);
@@ -400,6 +403,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                     Relictium.logger().error("Chunk build failed", e);
                     continue;
                 } finally {
+                    FrameProfiler.endBuild(buildStart);
                     job.task.releaseResources();
                 }
 

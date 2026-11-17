@@ -26,6 +26,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderListIterator;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPassManager;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import me.jellysquid.mods.sodium.client.util.math.FrustumExtended;
 import me.jellysquid.mods.sodium.client.util.math.MathChunkPos;
 import me.jellysquid.mods.sodium.client.world.ChunkStatusListener;
@@ -126,10 +127,15 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     public void update(float ticks, FrustumExtended frustum, int frame, boolean spectator) {
+        long prepareStart = FrameProfiler.begin();
+
         this.reset();
         this.unloadPending();
 
         this.setup(ticks);
+
+        FrameProfiler.add(FrameProfiler.CULL_PREPARE, prepareStart);
+
         this.iterateChunks(frustum, frame, spectator);
 
         this.dirty = false;
@@ -173,14 +179,21 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             }
         }
 
+        long searchStart = FrameProfiler.begin();
         IntList list = this.culler.computeVisible(new Vec3d(cameraX, cameraY, cameraZ), frustum, frame, spectator);
+        FrameProfiler.add(FrameProfiler.CULL_SEARCH, searchStart);
+
         IntIterator it = list.iterator();
+
+        long addStart = FrameProfiler.begin();
 
         while (it.hasNext()) {
             ChunkRenderContainer<T> render = this.renders.get(it.nextInt());
 
             this.addChunk(render);
         }
+
+        FrameProfiler.add(FrameProfiler.CULL_ADD, addStart);
     }
 
     private float lastCameraTranslucentX, lastCameraTranslucentY, lastCameraTranslucentZ;
@@ -455,27 +468,42 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         RenderDevice device = RenderDevice.INSTANCE;
         CommandList commandList = device.createCommandList();
 
+        long beginStart = FrameProfiler.begin();
+
         try {
             if (this.backend instanceof ChunkRenderShaderBackend) {
                 ((ChunkRenderShaderBackend<?>) this.backend).begin(pass);
             } else {
                 this.backend.begin();
             }
+            FrameProfiler.add(FrameProfiler.PASS_BEGIN, beginStart);
+
             // Ensure multidraw regions are ordered appropriately
             if(this.backend instanceof MultidrawChunkRenderBackend) {
                 ((MultidrawChunkRenderBackend) this.backend).setReverseRegions(pass.isTranslucent());
             }
+
+            long renderStart = FrameProfiler.begin();
             this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
+            FrameProfiler.add(FrameProfiler.PASS_RENDER, renderStart);
+            FrameProfiler.add(FrameProfiler.PASS_BASE + pass.ordinal(), renderStart);
+
+            long endStart = FrameProfiler.begin();
             this.backend.end();
+            FrameProfiler.add(FrameProfiler.PASS_END, endStart);
         } catch (Exception e) {
             Relictium.logger().error("Error rendering chunk layer: {}", pass, e);
             try {
+                long endStart = FrameProfiler.begin();
                 this.backend.end();
+                FrameProfiler.add(FrameProfiler.PASS_END, endStart);
             } catch (Exception endException) {
                 // Suppress end() errors if begin() already failed
             }
         } finally {
+            long flushStart = FrameProfiler.begin();
             commandList.flush();
+            FrameProfiler.add(FrameProfiler.PASS_FLUSH, flushStart);
         }
     }
 
@@ -490,7 +518,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     public void updateChunks() {
+        long cacheStart = FrameProfiler.begin();
         this.builder.cleanupSectionCache();
+        FrameProfiler.add(FrameProfiler.CACHE, cacheStart);
 
         Deque<CompletableFuture<ChunkBuildResult<T>>> futures = new ArrayDeque<>();
 
@@ -537,6 +567,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         this.dirty |= submitted > 0;
 
+        long uploadStart = FrameProfiler.begin();
+
         // Try to complete some other work on the main thread while we wait for rebuilds to complete
         this.dirty |= this.builder.performPendingUploads();
 
@@ -547,6 +579,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             this.dirty = true;
             this.backend.upload(RenderDevice.INSTANCE.createCommandList(), this.builder.filterChunkBuilds(new FutureDequeDrain<>(futures)));
         }
+
+        FrameProfiler.add(FrameProfiler.UPLOAD, uploadStart);
     }
 
     public void markDirty() {

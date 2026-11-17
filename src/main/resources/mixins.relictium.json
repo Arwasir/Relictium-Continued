@@ -35,6 +35,7 @@
 		"features.chunk_rendering.MixinRenderGlobal",
 		"features.chunk_rendering.MixinWorldRenderer",
 		"features.debug.MixinDebugHud",
+		"features.debug.MixinMinecraft_FrameProfiler",
 		"features.fast_biome_colors.MixinBlock",
 		"features.gui.MixinDebugHud",
 		"features.entity.smooth_lighting.MixinEntityRenderer",
