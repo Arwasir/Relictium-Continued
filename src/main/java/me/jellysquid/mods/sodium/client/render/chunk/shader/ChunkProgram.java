@@ -92,7 +92,7 @@ public class ChunkProgram extends GlProgram {
             if (mc.getRenderViewEntity() != null) {
                 GL20.glUniform3f(this.uCameraPosition,
                         (float) mc.getRenderViewEntity().posX,
-                        (float) mc.getRenderViewEntity().getEyeHeight(),
+                        (float) (mc.getRenderViewEntity().posY + mc.getRenderViewEntity().getEyeHeight()),
                         (float) mc.getRenderViewEntity().posZ);
             }
         }

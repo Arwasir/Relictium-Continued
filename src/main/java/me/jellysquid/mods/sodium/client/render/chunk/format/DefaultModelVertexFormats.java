@@ -10,6 +10,6 @@ public class DefaultModelVertexFormats {
     public static final SFPModelVertexType MODEL_VERTEX_SFP = new SFPModelVertexType();
 
     // PBR vertex formats for shader packs
-    public static final HFPModelVertexTypePBR MODEL_VERTEX_HFP_PBR = new HFPModelVertexTypePBR();
-    public static final SFPModelVertexTypePBR MODEL_VERTEX_SFP_PBR = new SFPModelVertexTypePBR();
+    // public static final HFPModelVertexTypePBR MODEL_VERTEX_HFP_PBR = new HFPModelVertexTypePBR();
+    // public static final SFPModelVertexTypePBR MODEL_VERTEX_SFP_PBR = new SFPModelVertexTypePBR();
 }

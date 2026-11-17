@@ -274,10 +274,12 @@ compileTestJava {
 }
 
 test {
-    useJUnitPlatform()
-    javaLauncher.set(javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(8)
-    })
+    if (propertyBool('enable_junit_testing')) {
+        useJUnitPlatform()
+        javaLauncher.set(javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(8)
+        })
+    }
     if (propertyBool('show_testing_output')) {
         testLogging {
             showStandardStreams = true

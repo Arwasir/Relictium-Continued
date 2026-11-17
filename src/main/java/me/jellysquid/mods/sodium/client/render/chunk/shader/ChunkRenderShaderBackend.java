@@ -95,6 +95,15 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
         if (pipeline != null) {
             this.activePass = pass;
             pipeline.begin(pass);
+
+            // Render-logic parity with upstream Sodium: bind and set up the active program even
+            // when a custom pipeline is active. A shader mod (e.g. Oculus) swaps activeProgram
+            // to its own program before this runs; without one, activeProgram stays null and
+            // the bind is skipped.
+            if (this.activeProgram != null) {
+                this.activeProgram.bind();
+                this.activeProgram.setup(this.vertexType.getModelScale(), this.vertexType.getTextureScale());
+            }
             return;
         }
 
