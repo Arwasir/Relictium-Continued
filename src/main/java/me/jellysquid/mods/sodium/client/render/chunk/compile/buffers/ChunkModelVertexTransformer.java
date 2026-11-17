@@ -20,4 +20,9 @@ public class ChunkModelVertexTransformer extends AbstractVertexTransformer<Model
     public void writeQuad(float x, float y, float z, int color, float u, float v, int light) {
         this.delegate.writeQuad(x + this.offset.x, y + this.offset.y, z + this.offset.z, color, u, v, light);
     }
+
+    @Override
+    public void setBlockContext(short blockId, short renderType, int localX, int localY, int localZ) {
+        this.delegate.setBlockContext(blockId, renderType, localX, localY, localZ);
+    }
 }

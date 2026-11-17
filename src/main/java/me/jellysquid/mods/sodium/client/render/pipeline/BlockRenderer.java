@@ -11,10 +11,12 @@ import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadOrientati
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
+import me.jellysquid.mods.sodium.client.render.chunk.format.xhfp.ChunkVertexData;
 import me.jellysquid.mods.sodium.client.util.color.ColorABGR;
 import me.jellysquid.mods.sodium.client.util.rand.XoRoShiRoRandom;
 import me.jellysquid.mods.sodium.client.world.biome.BlockColorsExtended;
 import me.jellysquid.mods.sodium.common.util.DirectionUtil;
+import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -94,6 +96,10 @@ public class BlockRenderer {
         IBlockColor colorizer = null;
 
         ModelVertexSink sink = buffers.getSink(facing);
+
+        sink.setBlockContext((short) Block.getIdFromBlock(state.getBlock()), ChunkVertexData.BLOCK_RENDER_TYPE,
+                pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+
         sink.ensureCapacity(quads.size() * 4);
 
         ChunkRenderData.Builder renderData = buffers.getRenderData();

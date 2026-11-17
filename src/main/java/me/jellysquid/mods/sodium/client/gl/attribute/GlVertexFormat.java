@@ -41,6 +41,18 @@ public class GlVertexFormat<T extends Enum<T>> implements BufferVertexFormat {
     }
 
     /**
+     * Returns whether this format actually carries the given attribute. Formats with optional
+     * extended elements (e.g. the Iris terrain formats) use this before binding an attribute,
+     * so a shader that declares an attribute the format does not carry never ends up with a
+     * dangling enabled array pointing at no buffer.
+     */
+    public boolean hasAttribute(T name) {
+        GlVertexAttribute attr = this.attributesKeyed.get(name);
+
+        return attr != null && attr.getCount() > 0;
+    }
+
+    /**
      * @return The stride (or the size of) the vertex format in bytes
      */
     public int getStride() {

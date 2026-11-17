@@ -25,6 +25,15 @@ public abstract class GlAbstractTessellation implements GlTessellation {
             commandList.bindBuffer(GlBufferTarget.ARRAY_BUFFER,  binding.getBuffer());
 
             for (GlVertexAttributeBinding attrib : binding.getAttributeBindings()) {
+                // A zero component count means the format does not carry this (optional) attribute.
+                // glVertexAttribPointer would fail with GL_INVALID_VALUE, but the array would still
+                // be enabled below and would then point at no buffer, making every draw fail with
+                // GL_INVALID_OPERATION. Skip it entirely and leave the array disabled so the shader
+                // reads the well-defined default (0, 0, 0, 1).
+                if (attrib.getCount() <= 0 || attrib.getIndex() < 0) {
+                    continue;
+                }
+
             	GL20.glVertexAttribPointer(attrib.getIndex(), attrib.getCount(), attrib.getFormat(), attrib.isNormalized(),
                         attrib.getStride(), attrib.getPointer());
                 GL20.glEnableVertexAttribArray(attrib.getIndex());

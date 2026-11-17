@@ -23,6 +23,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderContainer;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
+import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkAttributeBindings;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkMeshAttribute;
 import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderListIterator;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
@@ -187,7 +188,8 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     private GlTessellation createRegionTessellation(CommandList commandList, GlBuffer buffer) {
         return commandList.createTessellation(GlPrimitiveType.QUADS, new TessellationBinding[] {
-                new TessellationBinding(buffer, new GlVertexAttributeBinding[] {
+                new TessellationBinding(buffer, ChunkAttributeBindings.withExtendedAttributes(this.vertexFormat,
+                        new GlVertexAttributeBinding[] {
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.POSITION,
                                 this.vertexFormat.getAttribute(ChunkMeshAttribute.POSITION)),
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.COLOR,
@@ -196,7 +198,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                                 this.vertexFormat.getAttribute(ChunkMeshAttribute.TEXTURE)),
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.LIGHT_COORD,
                                 this.vertexFormat.getAttribute(ChunkMeshAttribute.LIGHT))
-                }, false),
+                }), false),
                 new TessellationBinding(this.uniformBuffer, new GlVertexAttributeBinding[] {
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.MODEL_OFFSET,
                                 new GlVertexAttribute(GlVertexAttributeFormat.FLOAT, 4, false, 0, 0))

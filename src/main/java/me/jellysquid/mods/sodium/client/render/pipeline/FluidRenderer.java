@@ -12,6 +12,7 @@ import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFlags;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
+import me.jellysquid.mods.sodium.client.render.chunk.format.xhfp.ChunkVertexData;
 import me.jellysquid.mods.sodium.client.util.MathUtil;
 import me.jellysquid.mods.sodium.client.util.Norm3b;
 import me.jellysquid.mods.sodium.client.util.color.ColorABGR;
@@ -58,6 +59,14 @@ public class FluidRenderer {
     private final EmbeddiumFluidSpriteCache fluidSpriteCache = new EmbeddiumFluidSpriteCache();
 
     private final BlockColors vanillaBlockColors;
+
+    // Block context for the extended terrain format (mc_Entity / at_midBlock). FluidRenderer is
+    // owned by a single chunk-build worker, so plain fields are safe and allocation-free.
+    private short blockId;
+    private short renderType;
+    private int localPosX;
+    private int localPosY;
+    private int localPosZ;
 
     public FluidRenderer(Minecraft client, LightPipelineProvider lighters, BiomeColorBlender biomeColorBlender) {
         int normal = Norm3b.pack(0.0f, 1.0f, 0.0f);
@@ -108,6 +117,12 @@ public class FluidRenderer {
         int posX = pos.getX();
         int posY = pos.getY();
         int posZ = pos.getZ();
+
+        this.blockId = (short) Block.getIdFromBlock(fluidState.getBlock());
+        this.renderType = ChunkVertexData.FLUID_RENDER_TYPE;
+        this.localPosX = posX & 15;
+        this.localPosY = posY & 15;
+        this.localPosZ = posZ & 15;
 
         Fluid fluid = WorldUtil.toFluidBlock(fluidState.getBlock()).getFluid();
 
@@ -397,6 +412,8 @@ public class FluidRenderer {
         }
 
         ModelVertexSink sink = buffers.getSink(facing);
+
+        sink.setBlockContext(this.blockId, this.renderType, this.localPosX, this.localPosY, this.localPosZ);
         sink.ensureCapacity(4);
 
         for (int i = 0; i < 4; i++) {
