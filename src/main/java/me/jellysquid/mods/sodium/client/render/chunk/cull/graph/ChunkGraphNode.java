@@ -5,13 +5,23 @@ import me.jellysquid.mods.sodium.client.util.math.FrustumExtended;
 import me.jellysquid.mods.sodium.common.util.DirectionUtil;
 import net.minecraft.client.renderer.chunk.SetVisibility;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.math.BlockPos;
 
 public class ChunkGraphNode {
     private static final long DEFAULT_VISIBILITY_DATA = calculateVisibilityData(ChunkRenderData.EMPTY.getOcclusionData());
     private static final float FRUSTUM_EPSILON = 1.0f /* block model margin */ + 0.125f /* epsilon */;
 
-    private final ChunkGraphNode[] nodes = new ChunkGraphNode[DirectionUtil.ALL_DIRECTIONS.length];
+    /**
+     * Adjacent sections, stored directly so the culler's inner loop can traverse the graph without an enum lookup.
+     * The culler lives in the same package and reads these fields directly.
+     */
+    ChunkGraphNode adjacentDown;
+    ChunkGraphNode adjacentUp;
+    ChunkGraphNode adjacentNorth;
+    ChunkGraphNode adjacentSouth;
+    ChunkGraphNode adjacentWest;
+    ChunkGraphNode adjacentEast;
+
+    private int adjacentMask;
 
     private final int id;
     private final int chunkX, chunkY, chunkZ;
@@ -31,7 +41,26 @@ public class ChunkGraphNode {
     }
 
     public ChunkGraphNode getConnectedNode(EnumFacing dir) {
-        return this.nodes[dir.ordinal()];
+        switch (dir) {
+            case DOWN:
+                return this.adjacentDown;
+            case UP:
+                return this.adjacentUp;
+            case NORTH:
+                return this.adjacentNorth;
+            case SOUTH:
+                return this.adjacentSouth;
+            case WEST:
+                return this.adjacentWest;
+            case EAST:
+                return this.adjacentEast;
+            default:
+                return null;
+        }
+    }
+
+    public int getAdjacentMask() {
+        return this.adjacentMask;
     }
 
     public void setLastVisibleFrame(int frame) {
@@ -55,7 +84,34 @@ public class ChunkGraphNode {
     }
 
     public void setAdjacentNode(EnumFacing dir, ChunkGraphNode node) {
-        this.nodes[dir.ordinal()] = node;
+        int bit = 1 << dir.ordinal();
+
+        switch (dir) {
+            case DOWN:
+                this.adjacentDown = node;
+                break;
+            case UP:
+                this.adjacentUp = node;
+                break;
+            case NORTH:
+                this.adjacentNorth = node;
+                break;
+            case SOUTH:
+                this.adjacentSouth = node;
+                break;
+            case WEST:
+                this.adjacentWest = node;
+                break;
+            case EAST:
+                this.adjacentEast = node;
+                break;
+        }
+
+        if (node != null) {
+            this.adjacentMask |= bit;
+        } else {
+            this.adjacentMask &= ~bit;
+        }
     }
 
     public void setOcclusionData(SetVisibility occlusionData) {
@@ -76,28 +132,22 @@ public class ChunkGraphNode {
         return visibilityData;
     }
 
-    //The way this works now is that the culling state contains 2 inner states
-    // visited directions mask, and visitable direction mask
-    //On graph start, the root node(s) have the visit and visitable masks set to all visible
-    // when a chunk section is popped off the queue, the visited direction mask is anded with the
-    // visitable direction mask to return a bitfield containing what directions the graph can flow too
-    //When a chunk is visited in the graph the inbound direction is masked off from the visited direction mask
-    // and the visitable direction mask is updated (ored) with the visibilityData of the inbound direction
-    //When a chunk hasnt been visited before, it uses the parents data as the initial visited direction mask
-
+    // The culling state stores two inner states: a visited-directions mask and a visitable-directions mask.
+    // When a node is popped from the queue, the visited mask is ANDed with the visitable mask to obtain the
+    // directions the search may continue into. When a node is first visited, the inbound direction is masked
+    // off from the visited mask and the visitable mask is updated with the node's visibility data for that
+    // inbound direction.
     public short computeQueuePop() {
-        short retVal = (short) (cullingState & (((cullingState >> 8) & 0xFF) | 0xFF00));
-        cullingState = 0;
+        short retVal = (short) (this.cullingState & (((this.cullingState >> 8) & 0xFF) | 0xFF00));
+        this.cullingState = 0;
         return retVal;
     }
 
-    public void updateCullingState(EnumFacing flow, short parent) {
-        int inbound = flow.ordinal();
-        this.cullingState |= (visibilityData >> (inbound<<3)) & 0xFF;
+    public void updateCullingState(int inbound, short parent) {
+        this.cullingState |= (this.visibilityData >> (inbound << 3)) & 0xFF;
         this.cullingState &= ~(1 << (inbound + 8));
-        //NOTE: this isnt strictly needed, due to the properties provided from the bfs search (never backtracking),
-        // but just incase/better readability/understandability
-        this.cullingState &= parent|0x00FF;
+        // The BFS never backtracks, so this is only a defensive mask.
+        this.cullingState &= parent | 0x00FF;
     }
 
     public void setCullingState(short parent) {
@@ -146,38 +196,10 @@ public class ChunkGraphNode {
      * @return The squared distance from the center of this chunk in the world to the center of the block position
      * given by {@param pos}
      */
-    public double getSquaredDistance(BlockPos pos) {
-        return this.getSquaredDistance(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
-    }
-
-    /**
-     * @return The x-coordinate of the center position of this chunk render
-     */
-    private double getCenterX() {
-        return this.getOriginX() + 8.0D;
-    }
-
-    /**
-     * @return The y-coordinate of the center position of this chunk render
-     */
-    private double getCenterY() {
-        return this.getOriginY() + 8.0D;
-    }
-
-    /**
-     * @return The z-coordinate of the center position of this chunk render
-     */
-    private double getCenterZ() {
-        return this.getOriginZ() + 8.0D;
-    }
-
-    /**
-     * @return The squared distance from the center of this chunk in the world to the given position
-     */
     public double getSquaredDistance(double x, double y, double z) {
-        double xDist = x - this.getCenterX();
-        double yDist = y - this.getCenterY();
-        double zDist = z - this.getCenterZ();
+        double xDist = x - (this.getOriginX() + 8.0D);
+        double yDist = y - (this.getOriginY() + 8.0D);
+        double zDist = z - (this.getOriginZ() + 8.0D);
 
         return (xDist * xDist) + (yDist * yDist) + (zDist * zDist);
     }

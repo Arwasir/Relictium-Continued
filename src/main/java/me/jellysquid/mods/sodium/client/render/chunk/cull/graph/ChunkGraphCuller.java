@@ -8,7 +8,6 @@ import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
 import me.jellysquid.mods.sodium.client.util.math.FrustumExtended;
 import me.jellysquid.mods.sodium.common.util.DirectionUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.chunk.SetVisibility;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -21,6 +20,13 @@ import java.util.Comparator;
 import java.util.List;
 
 public class ChunkGraphCuller implements ChunkCuller {
+    private static final int DIRECTION_DOWN = 1 << EnumFacing.DOWN.ordinal();
+    private static final int DIRECTION_UP = 1 << EnumFacing.UP.ordinal();
+    private static final int DIRECTION_NORTH = 1 << EnumFacing.NORTH.ordinal();
+    private static final int DIRECTION_SOUTH = 1 << EnumFacing.SOUTH.ordinal();
+    private static final int DIRECTION_WEST = 1 << EnumFacing.WEST.ordinal();
+    private static final int DIRECTION_EAST = 1 << EnumFacing.EAST.ordinal();
+
     private final Long2ObjectMap<ChunkGraphNode> nodes = new Long2ObjectOpenHashMap<>();
 
     private final ChunkGraphIterationQueue visible = new ChunkGraphIterationQueue();
@@ -46,18 +52,40 @@ public class ChunkGraphCuller implements ChunkCuller {
 
         for (int i = 0; i < queue.size(); i++) {
             ChunkGraphNode node = queue.getNode(i);
-            short cullData = node.computeQueuePop();
+            int cullData = node.computeQueuePop() & 0xFFFF;
 
-            for (EnumFacing dir : DirectionUtil.ALL_DIRECTIONS) {
-                if (useOcclusionCulling && (cullData & (1 << dir.ordinal())) == 0) {
-                    continue;
-                }
+            int connections = node.getAdjacentMask();
 
-                ChunkGraphNode adj = node.getConnectedNode(dir);
+            if (this.useOcclusionCulling) {
+                connections &= cullData;
+            }
 
-                if (adj != null && this.isWithinRenderDistance(adj)) {
-                    this.bfsEnqueue(node, adj, dir.getOpposite(), cullData);
-                }
+            if (connections == 0) {
+                continue;
+            }
+
+            if ((connections & DIRECTION_DOWN) != 0 && this.isWithinRenderDistance(node.adjacentDown)) {
+                this.bfsEnqueue(node.adjacentDown, EnumFacing.UP.ordinal(), cullData);
+            }
+
+            if ((connections & DIRECTION_UP) != 0 && this.isWithinRenderDistance(node.adjacentUp)) {
+                this.bfsEnqueue(node.adjacentUp, EnumFacing.DOWN.ordinal(), cullData);
+            }
+
+            if ((connections & DIRECTION_NORTH) != 0 && this.isWithinRenderDistance(node.adjacentNorth)) {
+                this.bfsEnqueue(node.adjacentNorth, EnumFacing.SOUTH.ordinal(), cullData);
+            }
+
+            if ((connections & DIRECTION_SOUTH) != 0 && this.isWithinRenderDistance(node.adjacentSouth)) {
+                this.bfsEnqueue(node.adjacentSouth, EnumFacing.NORTH.ordinal(), cullData);
+            }
+
+            if ((connections & DIRECTION_WEST) != 0 && this.isWithinRenderDistance(node.adjacentWest)) {
+                this.bfsEnqueue(node.adjacentWest, EnumFacing.EAST.ordinal(), cullData);
+            }
+
+            if ((connections & DIRECTION_EAST) != 0 && this.isWithinRenderDistance(node.adjacentEast)) {
+                this.bfsEnqueue(node.adjacentEast, EnumFacing.WEST.ordinal(), cullData);
             }
         }
 
@@ -78,11 +106,13 @@ public class ChunkGraphCuller implements ChunkCuller {
 
         this.visible.clear();
 
-        BlockPos origin = new BlockPos(cameraPos.x, cameraPos.y, cameraPos.z);
+        int blockX = MathHelper.floor(cameraPos.x);
+        int blockY = MathHelper.floor(cameraPos.y);
+        int blockZ = MathHelper.floor(cameraPos.z);
 
-        int chunkX = origin.getX() >> 4;
-        int chunkY = origin.getY() >> 4;
-        int chunkZ = origin.getZ() >> 4;
+        int chunkX = blockX >> 4;
+        int chunkY = blockY >> 4;
+        int chunkZ = blockZ >> 4;
 
         this.centerChunkX = chunkX;
         this.centerChunkY = chunkY;
@@ -94,13 +124,13 @@ public class ChunkGraphCuller implements ChunkCuller {
             rootNode.resetCullingState();
             rootNode.setLastVisibleFrame(frame);
 
-            if (spectator && this.world.getBlockState(origin).isOpaqueCube()) {
+            if (spectator && this.world.getBlockState(new BlockPos(blockX, blockY, blockZ)).isOpaqueCube()) {
                 this.useOcclusionCulling = false;
             }
 
             this.visible.add(rootNode);
         } else {
-            chunkY = MathHelper.clamp(origin.getY() >> 4, 0, 15);
+            chunkY = MathHelper.clamp(chunkY, 0, 15);
 
             List<ChunkGraphNode> bestNodes = new ArrayList<>();
 
@@ -119,7 +149,7 @@ public class ChunkGraphCuller implements ChunkCuller {
                 }
             }
 
-            bestNodes.sort(Comparator.comparingDouble(node -> node.getSquaredDistance(origin)));
+            bestNodes.sort(Comparator.comparingDouble(node -> node.getSquaredDistance(cameraPos.x, cameraPos.y, cameraPos.z)));
 
             for (ChunkGraphNode node : bestNodes) {
                 this.visible.add(node);
@@ -127,20 +157,20 @@ public class ChunkGraphCuller implements ChunkCuller {
         }
     }
 
-
-    private void bfsEnqueue(ChunkGraphNode parent, ChunkGraphNode node, EnumFacing flow, short parentalData) {
+    private void bfsEnqueue(ChunkGraphNode node, int inbound, int parentalData) {
         if (node.getLastVisibleFrame() == this.activeFrame) {
-            node.updateCullingState(flow, parentalData);
+            node.updateCullingState(inbound, (short) parentalData);
             return;
         }
+
         node.setLastVisibleFrame(this.activeFrame);
 
         if (node.isCulledByFrustum(this.frustum)) {
             return;
         }
 
-        node.setCullingState(parentalData);
-        node.updateCullingState(flow, parentalData);
+        node.setCullingState((short) parentalData);
+        node.updateCullingState(inbound, (short) parentalData);
 
         this.visible.add(node);
     }

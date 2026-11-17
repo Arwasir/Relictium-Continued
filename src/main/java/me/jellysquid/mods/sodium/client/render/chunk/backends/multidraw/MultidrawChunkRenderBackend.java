@@ -31,21 +31,12 @@ import me.jellysquid.mods.sodium.client.render.chunk.region.ChunkRegion;
 import me.jellysquid.mods.sodium.client.render.chunk.region.ChunkRegionManager;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBackend;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderBindingPoints;
-import io.themade4.relictium.Relictium;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.Util;
 import net.minecraft.util.text.TextFormatting;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -76,7 +67,7 @@ import java.util.regex.Pattern;
  * sizing our buffers to be a bit larger than what we expect all the chunk data to be, but this wastes memory.
  *
  * In the initial implementation, this solution worked fine enough, but the amount of time being spent on uploading
- * chunks to the large buffers was now a magnitude more than what it was before all of this and it made chunk updates
+ * chunks to the large buffers was now a magnitude more than it was before all of this and it made chunk updates
  * *very* slow. It took some tinkering to figure out what was going wrong here, but at least on the NVIDIA drivers, it
  * seems that updating sub-regions of buffer memory hits some kind of slow path. A workaround for this problem is to
  * create a scratch buffer object and upload the chunk data there *first*, re-allocating the storage each time. Then,
@@ -209,159 +200,6 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     private boolean reverseRegions = false;
     private ChunkCameraContext regionCamera;
 
-    // TEMPORARY DEBUG: count of visible chunk states per pass, to distinguish an empty render
-    // list (no draw calls issued) from draw calls that produce no fragments.
-    private static int irisDrawDebugCount = 0;
-    private static int irisDrawDebugLoggedProg = -1;
-    private static long irisDrawDebugLastLogTime = 0L;
-
-    // TEMPORARY DEBUG: check of the block atlas binding on unit 0 right after the
-    // multidraw, plus the value of the "tex" sampler uniform in the active terrain program,
-    // the depth/VAO/buffer state at draw time, the attribute/uniform locations in the
-    // program, the atlas completeness, the first indirect commands (CPU vs GL readback),
-    // and the context profile. Capped at one log per 5 seconds (a per-program cap is
-    // useless here because the terrain passes alternate between two program handles).
-    private static long irisAtlasBindingLastLogTime = 0L;
-
-    private void iris$logAtlasBindingOnce(long pointer, int count, int errBefore) {
-        long now = System.currentTimeMillis();
-        if (now - irisAtlasBindingLastLogTime < 5000L) {
-            return;
-        }
-        irisAtlasBindingLastLogTime = now;
-        int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-
-        try {
-            int atlasId = Minecraft.getMinecraft().getTextureMapBlocks().getGlTextureId();
-
-            // The terrain shader may name its block-atlas sampler "texture", "tex" or "gtexture"
-            // (IrisSamplers.addLevelSamplers binds all three to ALBEDO_TEXTURE_UNIT = 0).
-            int texLoc = -1;
-            String texName = null;
-            for (String name : new String[]{"texture", "tex", "gtexture"}) {
-                int loc = GL20.glGetUniformLocation(prog, name);
-                if (loc >= 0) {
-                    texLoc = loc;
-                    texName = name;
-                    break;
-                }
-            }
-
-            int texSamplerUnit = -1;
-            if (texLoc >= 0) {
-                IntBuffer uniBuf = BufferUtils.createIntBuffer(1);
-                GL20.glGetUniform(prog, texLoc, uniBuf);
-                texSamplerUnit = uniBuf.get(0);
-            }
-
-            // Read the texture bound on the sampler's unit (fall back to unit 0 if no sampler
-            // found) plus the atlas completeness while that unit is active.
-            int unit = texSamplerUnit >= 0 ? texSamplerUnit : 0;
-            int prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-            int boundOnUnit = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            int maxLevel = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL);
-            int minFilter = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER);
-            int magFilter = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER);
-            int baseW = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-            int baseH = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
-            GL13.glActiveTexture(prevActive);
-
-            // State at draw time: depth test/write, VAO/VBO/EBO, and the first GL error after
-            // the multidraw call (GL_INVALID_OPERATION from a broken draw, GL_INVALID_VALUE
-            // from a negative draw count, etc.).
-            boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-            int depthWrite = GL11.glGetInteger(GL11.GL_DEPTH_WRITEMASK);
-            int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
-            int vbo = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
-            int ebo = GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
-
-            // The indirect-draw command buffer: is a buffer bound to GL_DRAW_INDIRECT_BUFFER
-            // (required for the long-pointer multidraw variant), is it the command buffer, and
-            // is it large enough for the commands of this region (pointer + count * 16)?
-            int indirectBuf = GL11.glGetInteger(0x8F43); // GL_DRAW_INDIRECT_BUFFER_BINDING (not in LWJGL 2's GL31)
-            int cmdBuf = this.commandBuffer == null ? -1 : this.commandBuffer.handle();
-            int cmdBufSize = -1;
-            if (indirectBuf != 0) {
-                cmdBufSize = GL15.glGetBufferParameteri(0x8F3F, GL15.GL_BUFFER_SIZE); // GL_DRAW_INDIRECT_BUFFER
-            }
-            long needBytes = pointer + (long) count * 16L;
-
-            // Object validity: a deleted VAO/VBO/program makes the draw fail with
-            // GL_INVALID_OPERATION even though the handles look plausible.
-            boolean vaoValid = GL30.glIsVertexArray(vao);
-            boolean vboValid = GL15.glIsBuffer(vbo);
-            boolean progValid = GL20.glIsProgram(prog);
-
-            int err = GL11.glGetError();
-
-            // First four indirect commands as written by the CPU-side batcher (count,
-            // instanceCount, first, baseInstance per command) vs the same bytes read back
-            // from the GL buffer, to prove the upload landed and the command data is sane.
-            ByteBuffer cmdCpu = this.commandClientBufferBuilder.getBuffer();
-            int cpuBytes = cmdCpu.limit();
-            int[] cmdCpuArr = new int[8];
-            int[] cmdGlArr = new int[8];
-            boolean cmdDumpOk = cpuBytes >= 64 && cmdBufSize >= 64;
-            if (cmdDumpOk) {
-                for (int i = 0; i < 8; i++) {
-                    cmdCpuArr[i] = cmdCpu.getInt(i * 4);
-                }
-                ByteBuffer readback = BufferUtils.createByteBuffer(64).order(cmdCpu.order());
-                GL15.glGetBufferSubData(0x8F3F, 0L, readback);
-                readback.rewind();
-                for (int i = 0; i < 8; i++) {
-                    cmdGlArr[i] = readback.getInt();
-                }
-            }
-
-            // Mapped-buffer state (GL_BUFFER_MAPPED) for the indirect buffer and the buffer
-            // bound to ARRAY_BUFFER, plus the context profile (core vs compatibility) and
-            // the GL version string.
-            int mappedIndirect = indirectBuf != 0 ? GL15.glGetBufferParameteri(0x8F3F, 0x88FE) : -1;
-            int mappedVbo = vbo != 0 ? GL15.glGetBufferParameteri(GL15.GL_ARRAY_BUFFER, 0x88FE) : -1;
-            int profileMask = GL11.glGetInteger(0x9126); // GL_CONTEXT_PROFILE_MASK
-            String glVersion = GL11.glGetString(GL11.GL_VERSION);
-
-            // Attribute locations in the active program vs the VAO binding points 0..4
-            // (POSITION, COLOR, TEX_COORD, LIGHT_COORD, MODEL_OFFSET). A -1 or mismatched
-            // location means the shader reads the wrong attribute (e.g. iris_TexCoord).
-            int aPos = GL20.glGetAttribLocation(prog, "iris_Pos");
-            int aColor = GL20.glGetAttribLocation(prog, "iris_Color");
-            int aTex = GL20.glGetAttribLocation(prog, "iris_TexCoord");
-            int aNormal = GL20.glGetAttribLocation(prog, "iris_Normal");
-            int aModelOffset = GL20.glGetAttribLocation(prog, "iris_ModelOffset");
-            int aEntity = GL20.glGetAttribLocation(prog, "mc_Entity");
-            int aMidTex = GL20.glGetAttribLocation(prog, "mc_midTexCoord");
-
-            // Uniform locations used by the patched terrain shader.
-            int uModelScale = GL20.glGetUniformLocation(prog, "u_ModelScale");
-            int uTextureScale = GL20.glGetUniformLocation(prog, "u_TextureScale");
-            int uModelView = GL20.glGetUniformLocation(prog, "iris_ModelViewMatrix");
-            int uModelOffset = GL20.glGetUniformLocation(prog, "iris_ModelOffset");
-            int uSpriteBounds = GL20.glGetUniformLocation(prog, "spriteBounds");
-            int uMVP = GL20.glGetUniformLocation(prog, "u_ModelViewProjectionMatrix");
-
-            String samplerInfo = texLoc >= 0
-                    ? texName + " unit=" + texSamplerUnit + " boundOnUnit=" + boundOnUnit
-                    + " atlasId=" + atlasId + " match=" + (boundOnUnit == atlasId)
-                    : "NOT FOUND";
-
-            Relictium.logger().info("[ATLAS BIND] prog={} sampler={} depthTest={} depthWrite={} vao={} vbo={} ebo={} errBefore={} err={} attribs(pos/col/tex/nrm/moff/ent/mid)={}/{}/{}/{}/{}/{}/{} uniforms(scale/tscale/mv/moff/sb/mvp)={}/{}/{}/{}/{}/{} atlas(maxLvl/min/mag/w/h)={}/{}/{}/{}/{} indirectBuf={} cmdBuf={} cmdBufSize={} needBytes={} vaoValid={} vboValid={} progValid={} cmdCpu0={}/{}/{}/{} cmdGl0={}/{}/{}/{} mappedInd={} mappedVbo={} profile={} glVer={}",
-                    prog, samplerInfo,
-                    depthTest, depthWrite, vao, vbo, ebo, errBefore, err,
-                    aPos, aColor, aTex, aNormal, aModelOffset, aEntity, aMidTex,
-                    uModelScale, uTextureScale, uModelView, uModelOffset, uSpriteBounds, uMVP,
-                    maxLevel, minFilter, magFilter, baseW, baseH,
-                    indirectBuf, cmdBuf, cmdBufSize, needBytes, vaoValid, vboValid, progValid,
-                    cmdCpuArr[0], cmdCpuArr[1], cmdCpuArr[2], cmdCpuArr[3],
-                    cmdGlArr[0], cmdGlArr[1], cmdGlArr[2], cmdGlArr[3],
-                    mappedIndirect, mappedVbo, profileMask, glVersion);
-        } catch (Throwable t) {
-            Relictium.logger().info("[ATLAS BIND] error: {}", t.toString());
-        }
-    }
-
     /**
      * Sets whether to reverse the order in which regions are drawn (fixes
      */
@@ -396,13 +234,11 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
             if (!batch.isEmpty()) {
 	            try (DrawCommandList drawCommandList = commandList.beginTessellating(region.getTessellation())) {
-                    int errBefore = GL11.glGetError();
                     if(pointerBuffer == null) {
                         drawCommandList.multiDrawArraysIndirect(pointer, batch.getCount(), 0 /* tightly packed */);
                     } else {
                         drawCommandList.multiDrawArraysIndirect(pointerBuffer, batch.getCount(), 0 /* tightly packed */);
                     }
-                    this.iris$logAtlasBindingOnce(pointer, batch.getCount(), errBefore);
 	            }
             }
 
@@ -517,18 +353,6 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             it.advance();
         }
 
-        // TEMPORARY DEBUG: re-fires on program change (e.g. after a shader reload) so a
-        // post-reload drop to drawCount=0 is visible. Capped to once per program per 5 s.
-        int prog = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        long now = System.currentTimeMillis();
-        if (irisDrawDebugCount < 40 || (prog != irisDrawDebugLoggedProg && now - irisDrawDebugLastLogTime > 5000L)) {
-            Relictium.logger().info("[DRAW COUNT] drawCount={} pendingBatches={} uniformBytes={} prog={}",
-                    drawCount, this.pendingBatches.size(), this.uniformBufferBuilder.getBuffer().remaining(), prog);
-            irisDrawDebugCount++;
-            irisDrawDebugLoggedProg = prog;
-            irisDrawDebugLastLogTime = now;
-        }
-
         commandList.uploadData(this.uniformBuffer, this.uniformBufferBuilder.getBuffer());
     }
 
@@ -577,7 +401,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                 GlFunctions.isInstancedArraySupported();
     }
 
-    // https://www.intel.com/content/www/us/en/support/articles/000005654/graphics.html
+    // https://www.intel.com/content/www/us/en/support/articles/000005654/software/technical.html
     private static final Pattern INTEL_BUILD_MATCHER = Pattern.compile("(\\d.\\d.\\d) - Build (\\d+).(\\d+).(\\d+).(\\d+)");
 
     private static final String INTEL_VENDOR_NAME = "Intel";
@@ -588,7 +412,6 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
      */
     private static boolean isWindowsIntelDriver() {
         // We only care about Windows
-        // The open-source drivers on Linux are not known to have driver bugs with indirect command buffers
         if (Util.getOSType() != Util.EnumOS.WINDOWS) {
             return false;
         }
@@ -599,8 +422,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     /**
      * Determines whether or not the current OpenGL renderer is an old integrated Intel GPU (prior to Skylake/Gen8) on
-     * Windows. These drivers on Windows are unsupported and known to create significant trouble with the multi-draw
-     * renderer.
+     * Windows. These drivers are known to create significant trouble with the multi-draw renderer.
      */
     private static boolean isKnownBrokenIntelDriver() {
         if (!isWindowsIntelDriver()) {
