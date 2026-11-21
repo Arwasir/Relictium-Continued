@@ -48,6 +48,7 @@
 		"features.options.MixinOptionsScreen",
 		"features.options.MixinWorldRenderer",
 		"features.particle.cull.MixinParticleManager",
+		"features.particle.alloc.MixinParticle",
 		"features.render_layer.leaves.MixinLeavesBlock",
 		"features.sky.MixinWorldRenderer",
 		"features.world_ticking.MixinClientWorld"

@@ -1,6 +1,7 @@
 package me.jellysquid.mods.sodium.client.render.chunk.backends.oneshot;
 
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
+import me.jellysquid.mods.sodium.client.gl.buffer.MeshBufferPool;
 import me.jellysquid.mods.sodium.client.gl.device.DrawCommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
@@ -18,6 +19,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkRenderShaderBac
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderBindingPoints;
 import org.lwjgl.opengl.GL20;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.Iterator;
 
@@ -49,8 +51,11 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
                     // For code simplicity, ChunkOneshotGraphicsState stores the buffer unconditionally
                     // Reset it here if the pass isn't translucent, as we don't want to store useless
                     // buffers
-                    if(!pass.isTranslucent())
+                    if(!pass.isTranslucent()) {
+                        ByteBuffer retained = state.getTranslucencyData();
                         state.setTranslucencyData(null);
+                        MeshBufferPool.release(retained);
+                    }
                 } else {
                     if (state != null) {
                         state.delete(commandList);
@@ -101,7 +106,11 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
             }
 
             long part = state.getModelPart(i);
-            batch.addChunkRender(BufferSlice.unpackStart(part), BufferSlice.unpackLength(part));
+            int count = BufferSlice.unpackLength(part);
+
+            if (count > 0) {
+                batch.addChunkRender(BufferSlice.unpackStart(part), count);
+            }
         }
     }
 

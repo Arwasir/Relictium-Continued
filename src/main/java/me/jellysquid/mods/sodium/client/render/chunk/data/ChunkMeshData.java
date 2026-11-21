@@ -39,7 +39,7 @@ public class ChunkMeshData {
 
     public int getVertexDataSize() {
         if (this.vertexData != null) {
-            return this.vertexData.buffer.capacity();
+            return this.vertexData.buffer.remaining();
         }
 
         return 0;

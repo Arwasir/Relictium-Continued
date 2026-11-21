@@ -105,7 +105,10 @@ public class ChunkRenderData {
         int facesWithData = 0;
         int size = 0;
 
-        for (ChunkMeshData meshData : this.meshes.values()) {
+        // Must iterate the new map: the old meshes have already handed their vertex data to
+        // the GPU (null), so summing them would report an empty mesh and the sorted result
+        // would be dropped by the upload queue.
+        for (ChunkMeshData meshData : data.meshes.values()) {
             size += meshData.getVertexDataSize();
 
             for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {

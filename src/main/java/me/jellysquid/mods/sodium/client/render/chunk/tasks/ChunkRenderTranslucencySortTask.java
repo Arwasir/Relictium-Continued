@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk.tasks;
 
+import me.jellysquid.mods.sodium.client.gl.buffer.MeshBufferPool;
 import me.jellysquid.mods.sodium.client.gl.buffer.VertexData;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
@@ -65,17 +66,22 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
                     continue;
 
                 // Make a snapshot of the translucency data to sort
-                ByteBuffer sortedData = GLAllocation.createDirectByteBuffer(translucencyData.capacity());
-                FrameProfiler.addDirectBytes(translucencyData.capacity());
+                int length;
+
+                synchronized (translucencyData) {
+                    translucencyData.position(0);
+                    length = translucencyData.remaining();
+                }
+
+                ByteBuffer sortedData = MeshBufferPool.acquire(length);
+
                 synchronized (translucencyData) {
                     sortedData.put(translucencyData);
-                    translucencyData.position(0);
-                    translucencyData.limit(translucencyData.capacity());
                 }
 
                 sortedData.flip();
                 // Sort it and create the new mesh
-                ChunkBufferSorter.sortStandardFormat(buffers.getVertexType(), sortedData, sortedData.capacity(), (float) camera.x - offset.getX(), (float)camera.y - offset.getY(), (float)camera.z - offset.getZ());
+                ChunkBufferSorter.sortStandardFormat(buffers.getVertexType(), sortedData, length, (float) camera.x - offset.getX(), (float)camera.y - offset.getY(), (float)camera.z - offset.getZ());
                 ChunkMeshData newMesh = new ChunkMeshData();
                 newMesh.setVertexData(new VertexData(sortedData, buffers.getVertexType().getCustomVertexFormat()));
                 for(Map.Entry<ModelQuadFacing, BufferSlice> entry : translucentMesh.getSlices()) {

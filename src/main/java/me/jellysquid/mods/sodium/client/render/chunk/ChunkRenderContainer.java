@@ -272,6 +272,13 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     }
 
     /**
+     * Squared XZ distance to the camera at the time this render was queued for a rebuild.
+     * Used only to order the scheduler heaps; it is deliberately frozen per queue entry so
+     * that camera movement cannot invalidate the heap invariant.
+     */
+    public double queueDistance;
+
+    /**
      * @return The squared distance from the center of this chunk in the world to the given position
      */
     public double getSquaredDistanceXZ(double x, double z) {

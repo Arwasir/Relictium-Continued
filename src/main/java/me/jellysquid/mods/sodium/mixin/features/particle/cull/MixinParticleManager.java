@@ -3,6 +3,7 @@ package me.jellysquid.mods.sodium.mixin.features.particle.cull;
 import com.llamalad7.mixinextras.injector.WrapWithCondition;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleManager;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -10,6 +11,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.AxisAlignedBB;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -18,6 +20,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MixinParticleManager {
 
     private Frustum cullingFrustum;
+
+    @Unique
+    private long relictium$particleStart;
+
+    @Inject(method = "renderParticles", at = @At("HEAD"))
+    private void relictium$particlesStart(Entity entity, float partialTicks, CallbackInfo ci) {
+        this.relictium$particleStart = FrameProfiler.begin();
+    }
+
+    @Inject(method = "renderParticles", at = @At("RETURN"))
+    private void relictium$particlesEnd(Entity entity, float partialTicks, CallbackInfo ci) {
+        FrameProfiler.add(FrameProfiler.PARTICLES, this.relictium$particleStart);
+    }
+
+    @Inject(method = "renderLitParticles", at = @At("HEAD"))
+    private void relictium$litParticlesStart(Entity entity, float partialTicks, CallbackInfo ci) {
+        this.relictium$particleStart = FrameProfiler.begin();
+    }
+
+    @Inject(method = "renderLitParticles", at = @At("RETURN"))
+    private void relictium$litParticlesEnd(Entity entity, float partialTicks, CallbackInfo ci) {
+        FrameProfiler.add(FrameProfiler.PARTICLES, this.relictium$particleStart);
+    }
 
     @Inject(method = {"renderParticles", "renderLitParticles"}, at = @At("HEAD"))
     private void preRenderParticles(Entity entity, float partialTicks, CallbackInfo ci) {

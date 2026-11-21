@@ -31,7 +31,9 @@ import org.apache.logging.log4j.Logger;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class ChunkBuilder<T extends ChunkGraphicsState> {
     /**
@@ -41,11 +43,14 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
     private static final Logger LOGGER = LogManager.getLogger("ChunkBuilder");
 
-    private final Deque<WrappedTask<T>> buildQueue = new ConcurrentLinkedDeque<>();
+    // LinkedTransferQueue is the JDK's high-throughput MPMC queue: workers block in take()
+    // without a shared monitor, and submission is a single CAS-free offer. The deque size is
+    // tracked separately because counting a concurrent queue is an O(n) traversal.
+    private final LinkedTransferQueue<WrappedTask<T>> buildQueue = new LinkedTransferQueue<>();
+    private final AtomicInteger buildQueueSize = new AtomicInteger();
+
     private final Deque<ChunkBuildResult<T>> uploadQueue = new ConcurrentLinkedDeque<>();
     private final Deque<Throwable> failureQueue = new ConcurrentLinkedDeque<>();
-
-    private final Object jobNotifier = new Object();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final List<Thread> threads = new ArrayList<>();
@@ -71,7 +76,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * spawn more tasks than the budget allows, it will block until resources become available.
      */
     public int getSchedulingBudget() {
-        return Math.max(0, (this.limitThreads * TASK_QUEUE_LIMIT_PER_WORKER) - this.buildQueue.size());
+        return Math.max(0, (this.limitThreads * TASK_QUEUE_LIMIT_PER_WORKER) - this.buildQueueSize.get());
     }
 
     /**
@@ -121,9 +126,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
         LOGGER.info("Stopping worker threads");
 
-        // Notify all worker threads to wake up, where they will then terminate
-        synchronized (this.jobNotifier) {
-            this.jobNotifier.notifyAll();
+        // Interrupt blocked workers: take() wakes immediately, sees running == false and exits.
+        for (Thread thread : this.threads) {
+            thread.interrupt();
         }
 
         // Wait for every remaining thread to terminate
@@ -145,6 +150,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         }
 
         this.buildQueue.clear();
+        this.buildQueueSize.set(0);
 
         this.world = null;
         this.sectionCache = null;
@@ -177,16 +183,20 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         return map.values().iterator();
     }
 
+    public static final int MAX_UPLOADS_PER_FRAME = 24;
+
     /**
-     * Processes all pending build task uploads using the chunk render backend.
+     * Processes a bounded number of pending build task uploads using the chunk render backend.
+     * A loading burst can produce thousands of completed meshes; draining all of them in one
+     * frame was measured at 40 ms.
      */
-    // TODO: Limit the amount of time this can take per frame
     public boolean performPendingUploads() {
         if (this.uploadQueue.isEmpty()) {
             return false;
         }
 
-        this.backend.upload(RenderDevice.INSTANCE.createCommandList(), filterChunkBuilds(new DequeDrain<>(this.uploadQueue)));
+        this.backend.upload(RenderDevice.INSTANCE.createCommandList(),
+                filterChunkBuilds(new DequeDrain<>(this.uploadQueue, MAX_UPLOADS_PER_FRAME)));
 
         return true;
     }
@@ -214,11 +224,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
         WrappedTask<T> job = new WrappedTask<>(task);
 
-        this.buildQueue.add(job);
-
-        synchronized (this.jobNotifier) {
-            this.jobNotifier.notify();
-        }
+        this.buildQueue.offer(job);
+        this.buildQueueSize.incrementAndGet();
 
         return job.future;
     }
@@ -241,7 +248,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * @return True if the build queue is empty
      */
     public boolean isBuildQueueEmpty() {
-        return this.buildQueue.isEmpty();
+        return this.buildQueueSize.get() == 0;
     }
 
     /**
@@ -419,19 +426,21 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         }
 
         /**
-         * Returns the next task which this worker can work on or blocks until one becomes available. If no tasks are
-         * currently available, it will wait on {@link ChunkBuilder#jobNotifier} field until notified.
+         * Returns the next task which this worker can work on, blocking until one becomes available.
          */
         private WrappedTask<T> getNextJob() {
             WrappedTask<T> job = ChunkBuilder.this.buildQueue.poll();
 
             if (job == null) {
-                synchronized (ChunkBuilder.this.jobNotifier) {
-                    try {
-                        ChunkBuilder.this.jobNotifier.wait();
-                    } catch (InterruptedException ignored) {
-                    }
+                try {
+                    job = ChunkBuilder.this.buildQueue.take();
+                } catch (InterruptedException e) {
+                    return null;
                 }
+            }
+
+            if (job != null) {
+                ChunkBuilder.this.buildQueueSize.decrementAndGet();
             }
 
             return job;

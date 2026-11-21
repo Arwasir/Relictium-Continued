@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectHeapPriorityQueue;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.gl.compat.FogHelper;
@@ -43,6 +44,7 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 
@@ -74,9 +76,15 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private final Long2ObjectOpenHashMap<ChunkRenderColumn<T>> columns = new Long2ObjectOpenHashMap<>();
     private final IdTable<ChunkRenderContainer<T>> renders = new IdTable<>(16384);
 
-    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> importantRebuildQueue = new ObjectArrayFIFOQueue<>();
-    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> rebuildQueue = new ObjectArrayFIFOQueue<>();
-    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> sortQueue = new ObjectArrayFIFOQueue<>();
+    private static final Comparator<ChunkRenderContainer<?>> BY_QUEUE_DISTANCE =
+            Comparator.comparingDouble(render -> render.queueDistance);
+
+    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> importantRebuildQueue =
+            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
+    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> rebuildQueue =
+            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
+    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> sortQueue =
+            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
     private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> unloadQueue = new ObjectArrayFIFOQueue<>();
 
     @SuppressWarnings("unchecked")
@@ -214,12 +222,15 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     private void addChunk(ChunkRenderContainer<T> render) {
         if (render.needsRebuild() && render.canRebuild()) {
+            render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
+
             if (!this.alwaysDeferChunkUpdates && render.needsImportantRebuild()) {
                 this.importantRebuildQueue.enqueue(render);
             } else {
                 this.rebuildQueue.enqueue(render);
             }
         } else if (render.canRebuild() && !render.getData().isEmpty() && render.needsSort()) {
+            render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
             this.sortQueue.enqueue(render);
         }
 
@@ -522,30 +533,24 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.builder.cleanupSectionCache();
         FrameProfiler.add(FrameProfiler.CACHE, cacheStart);
 
-        Deque<CompletableFuture<ChunkBuildResult<T>>> futures = new ArrayDeque<>();
-
         int budget = this.builder.getSchedulingBudget();
         int submitted = 0;
 
-        while (!this.importantRebuildQueue.isEmpty()) {
+        // Important rebuilds go first, but they are bounded like every other class now. The
+        // previous unbounded drain here (plus waiting on their futures) is what produced the
+        // multi-hundred-millisecond frames while the Nether streamed in chunks.
+        int importantBudget = Math.max(budget, 4);
+
+        while (submitted < importantBudget && !this.importantRebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.importantRebuildQueue.dequeue();
 
             if (render == null) {
                 continue;
             }
-            
-            // Do not allow distant chunks to block rendering
-            if (this.alwaysDeferChunkUpdates || !this.isChunkPrioritized(render)) {
-                this.builder.deferRebuild(render);
-            } else {
-                futures.add(this.builder.scheduleRebuildTaskAsync(render));
-            }
 
+            this.builder.deferRebuild(render);
             this.dirty = true;
             submitted++;
-            // Limit quantity of updates submitted if we are deferring all important builds
-            if (this.alwaysDeferChunkUpdates && submitted >= budget)
-                break;
         }
 
         while (submitted < budget && !this.rebuildQueue.isEmpty()) {
@@ -569,16 +574,11 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         long uploadStart = FrameProfiler.begin();
 
-        // Try to complete some other work on the main thread while we wait for rebuilds to complete
+        // Uploads have their own per-frame budget inside the backend; never block the render
+        // thread waiting for a build result.
         this.dirty |= this.builder.performPendingUploads();
 
-        // See if there are failed builds
         this.builder.handleFailures();
-
-        if (!futures.isEmpty()) {
-            this.dirty = true;
-            this.backend.upload(RenderDevice.INSTANCE.createCommandList(), this.builder.filterChunkBuilds(new FutureDequeDrain<>(futures)));
-        }
 
         FrameProfiler.add(FrameProfiler.UPLOAD, uploadStart);
     }
@@ -661,6 +661,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             //
             // TODO: Avoid rebuilding chunks that aren't visible to the player
             if (render.scheduleRebuild(important) && render.canRebuild()) {
+                render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
+
                 (render.needsImportantRebuild() ? this.importantRebuildQueue : this.rebuildQueue)
                         .enqueue(render);
             }

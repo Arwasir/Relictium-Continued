@@ -31,8 +31,12 @@ public final class FrameProfiler {
     public static final int DRAW_SETUP = 13;
     public static final int DRAW_COMMANDS = 14;
     public static final int DRAW_GL = 15;
+    public static final int TICK = 16;
+    public static final int PRESENT = 17;
+    public static final int ENTITIES = 18;
+    public static final int PARTICLES = 19;
 
-    public static final int PASS_BASE = 16;
+    public static final int PASS_BASE = 20;
     private static final int SECTION_COUNT = PASS_BASE + BlockRenderPass.COUNT;
 
     private static final boolean ENABLED = Boolean.getBoolean("relictium.frameProfiler");
@@ -41,6 +45,10 @@ public final class FrameProfiler {
 
     private static final long[] TOTALS = new long[SECTION_COUNT];
     private static final long[] MAXIMA = new long[SECTION_COUNT];
+    private static final long[] CURRENT = new long[SECTION_COUNT];
+
+    private static final int MAX_HITCH_REPORTS = 2;
+    private static int hitchReports;
 
     private static final LongAdder BUILD_TOTAL = new LongAdder();
     private static final LongAdder BUILD_COUNT = new LongAdder();
@@ -50,6 +58,15 @@ public final class FrameProfiler {
     private static int frames;
     private static long windowStart;
     private static long frameStart;
+
+    // Spike histogram: frames at or above these durations, per report window.
+    private static final long SPIKE_4_MS = 4_000_000L;
+    private static final long SPIKE_10_MS = 10_000_000L;
+    private static final long SPIKE_20_MS = 20_000_000L;
+
+    private static int spike4;
+    private static int spike10;
+    private static int spike20;
 
     private FrameProfiler() {
     }
@@ -70,6 +87,7 @@ public final class FrameProfiler {
         long duration = System.nanoTime() - start;
 
         TOTALS[section] += duration;
+        CURRENT[section] += duration;
 
         if (duration > MAXIMA[section]) {
             MAXIMA[section] = duration;
@@ -107,6 +125,8 @@ public final class FrameProfiler {
         if (ENABLED) {
             frameStart = System.nanoTime();
 
+            Arrays.fill(CURRENT, 0L);
+
             if (windowStart == 0L) {
                 windowStart = frameStart;
             }
@@ -133,6 +153,18 @@ public final class FrameProfiler {
             MAXIMA[FRAME] = duration;
         }
 
+        if (duration >= SPIKE_20_MS) {
+            spike20++;
+        } else if (duration >= SPIKE_10_MS) {
+            spike10++;
+        } else if (duration >= SPIKE_4_MS) {
+            spike4++;
+        }
+
+        if (duration >= SPIKE_20_MS) {
+            reportHitch(duration);
+        }
+
         frames++;
 
         if (now - windowStart >= REPORT_INTERVAL) {
@@ -144,15 +176,22 @@ public final class FrameProfiler {
         double frameCount = Math.max(1, frames);
         double frameAverage = average(FRAME, frameCount);
         double updateAverage = average(UPDATE, frameCount);
+        double tickAverage = average(TICK, frameCount);
+        double presentAverage = average(PRESENT, frameCount);
+        double entityAverage = average(ENTITIES, frameCount);
+        double particleAverage = average(PARTICLES, frameCount);
         double passBeginAverage = average(PASS_BEGIN, frameCount);
         double passRenderAverage = average(PASS_RENDER, frameCount);
         double passEndAverage = average(PASS_END, frameCount);
         double passFlushAverage = average(PASS_FLUSH, frameCount);
-        double otherAverage = frameAverage - updateAverage - passBeginAverage - passRenderAverage - passEndAverage - passFlushAverage;
+        double otherAverage = frameAverage - updateAverage - tickAverage - presentAverage -
+                entityAverage - particleAverage -
+                passBeginAverage - passRenderAverage - passEndAverage - passFlushAverage;
 
         Relictium.logger().info("[FRAME] frames={} avg={}ms max={}ms | update={} chunkUpdate={} cache={} uploads={} | "
                         + "cull={} (prepare={} search={} add={}) | pass begin={} render={} end={} flush={} | "
-                        + "solid={} cutout={} mipped={} translucent={} | draw setup={} commands={} gl={} | other={}ms",
+                        + "solid={} cutout={} mipped={} translucent={} | draw setup={} commands={} gl={} | "
+                        + "tick={} present={} entity={} particles={} other={}ms",
                 frames, format(frameAverage), format(MAXIMA[FRAME] / NANOS_PER_MILLI),
                 format(updateAverage), format(average(CHUNK_UPDATE, frameCount)),
                 format(average(CACHE, frameCount)), format(average(UPLOAD, frameCount)),
@@ -164,17 +203,25 @@ public final class FrameProfiler {
                 format(average(PASS_BASE + BlockRenderPass.CUTOUT_MIPPED.ordinal(), frameCount)),
                 format(average(PASS_BASE + BlockRenderPass.TRANSLUCENT.ordinal(), frameCount)),
                 format(average(DRAW_SETUP, frameCount)), format(average(DRAW_COMMANDS, frameCount)),
-                format(average(DRAW_GL, frameCount)), format(otherAverage));
+                format(average(DRAW_GL, frameCount)),
+                format(tickAverage), format(presentAverage), format(entityAverage), format(particleAverage),
+                format(otherAverage));
 
         long builds = BUILD_COUNT.sum();
 
-        Relictium.logger().info("[FRAME] build avg={}ms n={} max={}ms | direct=+{} MiB",
+        Relictium.logger().info("[FRAME] build avg={}ms n={} max={}ms | direct=+{} MiB | spikes(4-10/10-20/20+ms)={}/{}/{}",
                 builds == 0L ? "0.00" : format(BUILD_TOTAL.sum() / (double) builds / NANOS_PER_MILLI),
                 builds, format(BUILD_MAX.get() / NANOS_PER_MILLI),
-                format(DIRECT_BYTES.sum() / 1048576.0));
+                format(DIRECT_BYTES.sum() / 1048576.0),
+                4, spike4, spike10, spike20);
 
         Arrays.fill(TOTALS, 0L);
         Arrays.fill(MAXIMA, 0L);
+
+        spike4 = 0;
+        spike10 = 0;
+        spike20 = 0;
+        hitchReports = 0;
 
         frames = 0;
         windowStart = now;
@@ -183,6 +230,38 @@ public final class FrameProfiler {
         BUILD_COUNT.reset();
         BUILD_MAX.set(0L);
         DIRECT_BYTES.reset();
+    }
+
+    /**
+     * One bounded line per hitch frame: the phases of that specific frame, not a window average.
+     * Two lines per report window at most, so a stutter burst cannot flood the log.
+     */
+    private static void reportHitch(long frameNanos) {
+        if (hitchReports >= MAX_HITCH_REPORTS) {
+            return;
+        }
+
+        hitchReports++;
+
+        double frame = frameNanos / NANOS_PER_MILLI;
+        double tick = CURRENT[TICK] / NANOS_PER_MILLI;
+        double present = CURRENT[PRESENT] / NANOS_PER_MILLI;
+        double update = CURRENT[UPDATE] / NANOS_PER_MILLI;
+        double cull = CURRENT[CULL_TOTAL] / NANOS_PER_MILLI;
+        double uploads = CURRENT[UPLOAD] / NANOS_PER_MILLI;
+        double entities = CURRENT[ENTITIES] / NANOS_PER_MILLI;
+        double particles = CURRENT[PARTICLES] / NANOS_PER_MILLI;
+        double drawSetup = CURRENT[DRAW_SETUP] / NANOS_PER_MILLI;
+        double drawCommands = CURRENT[DRAW_COMMANDS] / NANOS_PER_MILLI;
+        double drawGl = CURRENT[DRAW_GL] / NANOS_PER_MILLI;
+        double passes = (CURRENT[PASS_BEGIN] + CURRENT[PASS_RENDER] + CURRENT[PASS_END] + CURRENT[PASS_FLUSH]) / NANOS_PER_MILLI;
+        double other = frame - tick - present - update - passes - entities - particles;
+
+        Relictium.logger().info("[HITCH] frame={}ms | tick={} update={} (cull={}) uploads={} | "
+                        + "pass={} draw setup={} commands={} gl={} | present={} entity={} particles={} other={}ms",
+                format(frame), format(tick), format(update), format(cull), format(uploads),
+                format(passes), format(drawSetup), format(drawCommands), format(drawGl),
+                format(present), format(entities), format(particles), format(other));
     }
 
     private static double average(int section, double frameCount) {

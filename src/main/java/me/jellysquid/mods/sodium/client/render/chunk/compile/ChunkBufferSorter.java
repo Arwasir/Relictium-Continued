@@ -15,6 +15,13 @@ import java.nio.ShortBuffer;
 import java.util.BitSet;
 
 public class ChunkBufferSorter {
+    private static final ThreadLocal<SortScratch> SCRATCH = new ThreadLocal<SortScratch>() {
+        @Override
+        protected SortScratch initialValue() {
+            return new SortScratch();
+        }
+    };
+
     public static void sortStandardFormat(ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float x, float y, float z) {
         boolean isCompact;
 
@@ -33,8 +40,10 @@ public class ChunkBufferSorter {
         int quadStart = ((Buffer)buffer).position();
         int quadCount = bufferLen/quadStride/4;
 
-        float[] distanceArray = new float[quadCount];
-        int[] indicesArray = new int[quadCount];
+        SortScratch scratch = SCRATCH.get();
+
+        float[] distanceArray = scratch.distances(quadCount);
+        int[] indicesArray = scratch.indices(quadCount);
 
         if(isCompact) {
             ShortBuffer shortBuffer = buffer.asShortBuffer();
@@ -52,23 +61,60 @@ public class ChunkBufferSorter {
             }
         }
 
-        IntArrays.mergeSort(indicesArray, new AbstractIntComparator() {
-            @Override
-            public int compare(int a, int b) {
-                return Floats.compare(distanceArray[b], distanceArray[a]);
-            }
-        });
+        IntArrays.mergeSort(indicesArray, 0, quadCount, scratch.comparator);
 
-        rearrangeQuads(buffer, indicesArray, quadStride, quadStart);
+        rearrangeQuads(buffer, indicesArray, quadCount, quadStride, quadStart, scratch);
     }
 
-    private static void rearrangeQuads(ByteBuffer quadBuffer, int[] indicesArray, int quadStride, int quadStart) {
+    private static final class SortScratch {
+        private float[] distances = new float[0];
+        private int[] indices = new int[0];
+        private final BitSet bits = new BitSet();
+        private final FloatBuffer tmp = FloatBuffer.allocate(64);
+
+        private final AbstractIntComparator comparator = new AbstractIntComparator() {
+            @Override
+            public int compare(int a, int b) {
+                return Floats.compare(SortScratch.this.distances[b], SortScratch.this.distances[a]);
+            }
+        };
+
+        private float[] distances(int count) {
+            if (this.distances.length < count) {
+                this.distances = new float[nextPowerOfTwo(count)];
+            }
+
+            return this.distances;
+        }
+
+        private int[] indices(int count) {
+            if (this.indices.length < count) {
+                this.indices = new int[nextPowerOfTwo(count)];
+            }
+
+            return this.indices;
+        }
+
+        private static int nextPowerOfTwo(int value) {
+            if (value <= 1) {
+                return 1;
+            }
+
+            int highest = Integer.highestOneBit(value - 1);
+
+            return highest >= (1 << 30) ? value : highest << 1;
+        }
+    }
+
+    private static void rearrangeQuads(ByteBuffer quadBuffer, int[] indicesArray, int quadCount, int quadStride, int quadStart, SortScratch scratch) {
         FloatBuffer floatBuffer = quadBuffer.asFloatBuffer();
-        BitSet bits = new BitSet();
+        BitSet bits = scratch.bits;
+        bits.clear();
 
-        FloatBuffer tmp =  FloatBuffer.allocate(quadStride);
+        FloatBuffer tmp = scratch.tmp;
+        ((Buffer) tmp).clear();
 
-        for (int l = bits.nextClearBit(0); l < indicesArray.length; l = bits.nextClearBit(l + 1)) {
+        for (int l = bits.nextClearBit(0); l < quadCount; l = bits.nextClearBit(l + 1)) {
             int m = indicesArray[l];
 
             if (m != l) {

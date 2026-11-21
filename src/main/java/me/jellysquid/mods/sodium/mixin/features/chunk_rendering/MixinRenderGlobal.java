@@ -3,6 +3,7 @@ package me.jellysquid.mods.sodium.mixin.features.chunk_rendering;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
+import me.jellysquid.mods.sodium.client.util.FrameProfiler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.WorldClient;
@@ -16,6 +17,7 @@ import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -33,6 +35,19 @@ public abstract class MixinRenderGlobal {
     @Shadow private WorldClient world;
 
     @Shadow protected abstract boolean isOutlineActive(Entity entityIn, Entity viewer, ICamera camera);
+
+    @Unique
+    private long relictium$entityStart;
+
+    @Inject(method = "renderEntities", at = @At("HEAD"))
+    private void relictium$entityRenderStart(Entity renderViewEntity, ICamera camera, float partialTicks, CallbackInfo ci) {
+        this.relictium$entityStart = FrameProfiler.begin();
+    }
+
+    @Inject(method = "renderEntities", at = @At("RETURN"))
+    private void relictium$entityRenderEnd(Entity renderViewEntity, ICamera camera, float partialTicks, CallbackInfo ci) {
+        FrameProfiler.add(FrameProfiler.ENTITIES, this.relictium$entityStart);
+    }
 
     /**
      * @author embeddedt

@@ -1,6 +1,7 @@
 package me.jellysquid.mods.sodium.client.render.chunk.compile;
 
 import io.themade4.relictium.Relictium;
+import me.jellysquid.mods.sodium.client.gl.buffer.MeshBufferPool;
 import me.jellysquid.mods.sodium.client.gl.buffer.VertexData;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
@@ -109,8 +110,7 @@ public class ChunkBuildBuffers {
             return null;
         }
 
-        ByteBuffer buffer = GLAllocation.createDirectByteBuffer(bufferLen);
-        FrameProfiler.addDirectBytes(bufferLen);
+        ByteBuffer buffer = MeshBufferPool.acquire(bufferLen);
 
         for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
             BufferSlice slice = entry.getValue();

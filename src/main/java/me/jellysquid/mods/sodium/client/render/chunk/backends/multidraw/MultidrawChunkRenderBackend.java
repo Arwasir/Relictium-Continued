@@ -144,14 +144,15 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
                         commandList.uploadData(this.uploadBuffer, upload.buffer);
 
-                        GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.capacity());
+                        GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.remaining());
 
                         MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
                         if(pass.isTranslucent()) {
-                            upload.buffer.limit(upload.buffer.capacity());
                             upload.buffer.position(0);
 
                             graphicsState.setTranslucencyData(upload.buffer);
+                        } else {
+                            MeshBufferPool.release(upload.buffer);
                         }
                         render.setGraphicsState(pass, graphicsState);
                     } else {
@@ -357,8 +358,12 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             for (int i = 0; i < ModelQuadFacing.COUNT; i++) {
                 if ((visible & mask) != 0) {
                     long part = state.getModelPart(i);
+                    int count = BufferSlice.unpackLength(part);
 
-                    batch.addIndirectDrawCall(BufferSlice.unpackStart(part), BufferSlice.unpackLength(part), index, 1);
+                    // A section-wide face mask can include faces absent from this pass.
+                    if (count > 0) {
+                        batch.addIndirectDrawCall(BufferSlice.unpackStart(part), count, index, 1);
+                    }
                 }
 
                 mask <<= 1;
