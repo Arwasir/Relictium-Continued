@@ -10,89 +10,95 @@ Reference: modern Iris 1.20.1 (`I:\MINECRAFT_MODS\Oculus`),
 Status vocabulary: implemented / partially implemented / parsed only / compiled only / unverified /
 verified <date> / DEAD <what was refuted>.
 
-## Why
+## Status (audit 2026-11-18)
 
-The Oculus 1.12.2 port binds the OptiFine shader attributes by name
-(`net.coderbot.iris.compat.sodium.impl.IrisChunkShaderBindingPoints`):
-`NORMAL`=5, `TANGENT`=6, `MID_TEX_COORD`=7, `BLOCK_ID`=8, `MID_BLOCK`=9.
+**Partially implemented.** Relictium `2c97180` adds its own extended enum keys,
+XHFP format, NIO/Unsafe writers, raw block context, and format-aware bindings
+in both backends. Oculus `e5a878fd9` still selects its own
+`IrisModelVertexFormats.MODEL_VERTEX_XHFP` in the renderer selection mixin and
+`DeferredWorldRenderingPipeline.getVertexType()`. Its active writer reads an
+Oculus `BlockContextHolder`, not Relictium's `ModelVertexSink.setBlockContext`.
+The 2026-11-17 run logged `extended=true` and water `blockId=10001` with Solas.
+That verifies one pack-side context was populated, not the new writer, the
+attribute bytes consumed by the shader, or the unmapped-ID fallback.
 
-The chunk vertex format in this project has no such attributes:
+The old plan's missing-attribute description applies to the pre-`2c97180`
+native format. Oculus currently supplies its own enum entries through `$VALUES`
+and binds them through its own tessellation mixins. Those entries have different
+identities from Relictium's declared constants even when their names match. This
+is parallel ownership, not evidence of two GL binds per attribute in the live
+client.
 
-- `me.jellysquid.mods.sodium.client.render.chunk.format.ChunkMeshAttribute` =
-  `POSITION, COLOR, TEXTURE, LIGHT, NORMAL, TANGENT`;
-- `me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawChunkRenderBackend
-  .createRegionTessellation` (`:188-204`) enables only `POSITION` (0), `COLOR` (1),
-  `TEX_COORD` (2), `LIGHT_COORD` (3) from the vertex buffer, plus `MODEL_OFFSET` (4) from the
-  uniform buffer;
-- same for `...backends.oneshot.ChunkOneshotGraphicsState` (`:76-79`).
+## Current 1.12.2 layout
 
-A disabled attribute array reads the constant `(0, 0, 0, 1)` in GL. Consequence, measured on the
-Oculus side: every pack that reads `mc_Entity.x` gets `0`, so `blockID = int(mc_Entity.x / 100)`
-is `0`. Grass and leaves do not wave, water/lava lose their material id, and
-`gl_MultiTexCoord0.t < mc_midTexCoord.t` (`istopv` in BSL) is always false because
-`mc_midTexCoord` is zero.
+`XHFPModelVertexType`, stride **44 bytes**. The 40-byte modern Iris reference is
+not the port's binary layout.
 
-## Target layout (modern Iris shape)
+| Attribute | Offset | Type | Binding |
+| --- | ---: | --- | ---: |
+| `POSITION` | 0 | u16 x3 | 0 |
+| `COLOR` | 8 | u8 x4 normalized | 1 |
+| `TEXTURE` | 12 | u16 x2 | 2 |
+| `LIGHT` | 16 | u16 x2 | 3 |
+| `MID_TEX_COORD` | 20 | float x2 | 7 |
+| `TANGENT` | 28 | i8 x4 normalized | 6 |
+| `NORMAL` | 32 | i8 x3 normalized | 5 |
+| `BLOCK_ID` | 36 | i16 x2 | 8 |
+| `MID_BLOCK` | 40 | i8 x3 | 9 |
 
-`XHFPModelVertexType`, stride 40 bytes:
+`MODEL_OFFSET` stays at 4, outside the vertex record. `mc_midTexCoord` is the
+mean of the four emitted UVs, in decoded atlas units. `u_TextureScale=1/32768`
+decodes the packed base UV, not the float midpoint. `mc_Entity.y` holds the
+render type, not block metadata. Byte 43 is not exposed by `MID_BLOCK` x3;
+`at_midBlock.w` emission is B-11, not part of this integration.
 
-| Attribute | Offset | Type | Size |
-| --- | --- | --- | --- |
-| `POSITION_MATERIAL_MESH` (pos + material bits) | 0 | u16 | 4 |
-| `COLOR_SHADE` | 8 | u8 (normalized) | 4 |
-| `BLOCK_TEXTURE` | 12 | u16 | 2 |
-| `LIGHT_TEXTURE` | 16 | u16 | 2 |
-| `MID_TEX_COORD` | 20 | u16 | 2 |
-| `TANGENT` | 24 | i8 (normalized) | 4 |
-| `NORMAL` | 28 | i8 (normalized) | 3 |
-| `BLOCK_ID` | 32 | i16 | 2 |
-| `MID_BLOCK` | 36 | u8 | 4 |
+## Paired work
 
-The 1.12.2 port already has its own chunk format (`ChunkVertexType` implementation in this
-project), so the task is to add the missing elements there, not to replace the format wholesale.
-
-## Work
-
-1. `ChunkMeshAttribute`: add `BLOCK_ID`, `MID_TEX_COORD`, `MID_BLOCK` (keep existing values and
-   order — the Oculus side binds by index, not by ordinal).
-2. Vertex type: add the three elements at the end of the format and recompute the stride.
-   `MID_TEX_COORD` = sprite UV midpoint, `BLOCK_ID` = two shorts (`x` = pack block id,
-   `y` = metadata), `MID_BLOCK` = four bytes (block-local position; the `w` component carries the
-   block light for `at_midBlock.w`).
-3. Mesher: for every emitted quad write
-   - `mc_midTexCoord` = the sprite's UV midpoint, in the **same units as the UV written for
-     `gl_MultiTexCoord0`** — the Oculus transformer multiplies `mc_midTexCoord` by the same
-     `textureScale` it applies to `gl_MultiTexCoord0`, so an unscaled atlas-space midpoint is the
-     value to store;
-   - `mc_Entity.x` = the pack's `block.properties` id when present, otherwise
-     `Block.getIdFromBlock(state.getBlock())`. The fallback matters: OptiFine's
-     `BlockAliases.getBlockAliasId` returns the raw block id for unmapped states, and packs rely
-     on it (`0..255`), while `-1` disables their effects.
-4. Tessellation bindings in **both** backends (`MultidrawChunkRenderBackend`,
-   `ChunkOneshotGraphicsState`): bind the new attributes at the indices Oculus expects
-   (`MID_TEX_COORD`=7, `BLOCK_ID`=8, `MID_BLOCK`=9, `TANGENT`=6, `NORMAL`=5). The constants live in
-   `net.coderbot.iris.compat.sodium.impl.IrisChunkShaderBindingPoints` in the Oculus project — do
-   not duplicate them here; either read the attribute by name through the shader binding point
-   mapping or agree on one shared table.
-5. Guard: enable the array only when the program's location is `>= 0`; a pack that does not use the
-   attribute must not get a dangling enabled array pointing at a stale buffer.
+1. Keep Oculus's pack-driven format decision. At renderer creation and worker
+   format selection, use the same Relictium `DefaultModelVertexFormats.MODEL_VERTEX_XHFP`
+   instance; audit the identity test in `MixinChunkRenderShaderBackend` too. Keep
+   the 44-byte layout, current slots, and shader-disabled HFP/SFP path unchanged.
+2. Route one resolved context into the native writers. Preserve the pack's
+   `block.properties` IDs and the current unmapped behavior when switching writers.
+   Resolve against the actual state before Forge's extended-state wrapper where
+   available. Resolve once per block/layer as appropriate, not per vertex; keep
+   context worker-local and clear it on exit. Cover models, fluids, and the
+   CodeChickenLib compatibility path. Remove raw sink updates only after
+   replacement so they cannot overwrite a pack ID. Verify the block centre and
+   vertex in the same coordinate space: `pos & 15` is section-local, but
+   `ChunkModelVertexTransformer` writes positions relative to `getRenderOrigin()`,
+   which is the section origin minus eight blocks on each axis.
+3. Share Relictium's `ChunkMeshAttribute` keys and `ChunkShaderBindingPoints`
+   on the Oculus terrain path. In the same paired change, retire the old Oculus
+   writer/context adapters, enum-extension/accessor, missing-attribute shim and
+   tessellation appenders that no longer have callers. Keep entity-format mixins,
+   `begin(BlockRenderPass)`, atlas/lightmap binding, and shadow-list swapping
+   intact. Base the tessellation on the format (`hasAttribute`), not a particular
+   program; do not create VAOs per program.
+4. Coordinate A-01 separately in both jars. Keep the current slots until both
+   can switch together: Sundial's explicit `mc_Entity=10`, `mc_midTexCoord=11`,
+   `at_tangent=12`, `at_midBlock=13` need matching shader links and arrays, including
+   the Oculus vanilla submission path. After A-01, apply A-02 in the shared
+   context resolver: use `Block.getIdFromBlock` only for unmapped states. Do not
+   enable the B-11 feature flag until real emission is written and consumed; the
+   Forge 1.12.2 getter is `IBlockState.getLightValue(IBlockAccess, BlockPos)`
+   (use the worker's snapshot).
 
 ## Acceptance
 
-- Oculus `[ATLAS BIND]` line (temporary probe) extended to print the enabled VAO arrays: `ent=8`,
-  `mid=7` must be *enabled*, not only bound.
-- BSL v10.1.8 and Complementary: grass and leaves visibly wave in the gbuffer pass (previously only
-  their shadows moved), water and lava pick up the correct material.
-- Sundial Lite: `mc_midTexCoord` is non-zero, so `isTransparent`/`shadowOffset` stop pushing the
-  shadow geometry off the map (`[SHADOWGRID] nothing` falls from ~21).
-- `[MATID]` probe in Oculus prints real ids for unmapped blocks (e.g. grass = 2) and pack ids where
-  `block.properties` declares them.
-- No regression in chunk build time: measure `[CHUNK BUILD]` ms before/after on the same scene.
-
-## Notes
-
-- Do not change the attribute *indices* in Oculus while this is done; the OptiFine 1.12.2 contract is
-  being moved to `mc_Entity`=10, `mc_midTexCoord`=11, `at_tangent`=12, `at_midBlock`=13 (card A-01).
-  Coordinate the final numbers before wiring the tessellation.
-- `mc_Entity.z`/`.w` metadata: not read by any pack in the test set; keep the second short for
-  metadata but do not grow the format further for it.
+- Compare NIO and Unsafe bytes for a block and a fluid: normal, tangent, known
+  UV midpoint, mapped and unmapped IDs, render type, and signed mid-block
+  offsets. Include consecutive quads with different contexts and a model with
+  fractional vertex positions at a section edge. Matching writer bytes alone do
+  not establish that both writers use the correct origin.
+- At link time, report active attribute location mismatches once (`[ATTR AUDIT]`).
+  Check enabled arrays, types, stride and offsets on a sample from each backend;
+  a linked location is not proof of an enabled array. Do not revive the removed
+  per-draw `[ATLAS BIND]` probe.
+- In client, verify shaders off, reload/on/off, BSL v10.1.8 and Complementary
+  main/shadow passes (waving foliage, water and lava), and Sundial after A-01
+  (nonzero midpoint and correct shadows). Use a bounded `[MATID]` sample for one
+  mapped and one unmapped state; the current water-only sample is insufficient.
+- Compare chunk build time and task counts in matched scenes using `[FRAME] build`;
+  `[CHUNK BUILD]` is not emitted. Keep this correctness change separate from
+  the frame-time refactor so regressions can be attributed.
