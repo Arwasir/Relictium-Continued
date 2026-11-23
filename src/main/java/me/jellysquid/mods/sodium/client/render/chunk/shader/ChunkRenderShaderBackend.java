@@ -91,9 +91,10 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
      * If a custom pipeline (e.g. shader mod) is active, delegates to it.
      */
     public void begin(BlockRenderPass pass) {
+        this.activePass = pass;
+
         IShaderPipeline pipeline = ShaderPipelineManager.getActivePipeline();
         if (pipeline != null) {
-            this.activePass = pass;
             pipeline.begin(pass);
 
             // Render-logic parity with upstream Sodium: bind and set up the active program even

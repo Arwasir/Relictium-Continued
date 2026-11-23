@@ -28,6 +28,7 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
     protected GlTessellation tessellation;
 
     private final long[] parts;
+    private int totalPartCount;
 
     protected ChunkOneshotGraphicsState(RenderDevice device, ChunkRenderContainer<?> container) {
         super(container);
@@ -52,12 +53,21 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
 
         Arrays.fill(this.parts, 0L);
 
+        int total = 0;
+
         for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
             ModelQuadFacing facing = entry.getKey();
             BufferSlice slice = entry.getValue();
 
             this.setModelPart(facing, BufferSlice.pack(slice.start / stride, slice.len / stride));
+            total += slice.len / stride;
         }
+
+        this.totalPartCount = total;
+    }
+
+    public int getTotalPartCount() {
+        return this.totalPartCount;
     }
 
     @Override

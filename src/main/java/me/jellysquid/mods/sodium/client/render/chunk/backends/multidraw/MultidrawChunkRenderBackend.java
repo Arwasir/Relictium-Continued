@@ -2,6 +2,7 @@ package me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.gl.arena.GlBufferArena;
 import me.jellysquid.mods.sodium.client.gl.arena.GlBufferSegment;
 import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexAttribute;
@@ -147,7 +148,9 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                         GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.remaining());
 
                         MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
-                        if(pass.isTranslucent()) {
+                        boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting;
+
+                        if (retainCopy) {
                             upload.buffer.position(0);
 
                             graphicsState.setTranslucencyData(upload.buffer);
@@ -202,6 +205,11 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     private boolean reverseRegions = false;
     private ChunkCameraContext regionCamera;
 
+    // TEMPORARY: draw-call accounting for the Nsight investigation.
+    private final int[] statCalls = new int[BlockRenderPass.COUNT];
+    private final int[] statCommands = new int[BlockRenderPass.COUNT];
+    private long statWindow;
+
     /**
      * Sets whether to reverse the order in which regions are drawn (fixes
      */
@@ -246,6 +254,9 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             ChunkDrawCallBatcher batch = region.getDrawBatcher();
 
             if (!batch.isEmpty()) {
+                this.statCalls[this.getActivePass().ordinal()]++;
+                this.statCommands[this.getActivePass().ordinal()] += batch.getCount();
+
 	            try (DrawCommandList drawCommandList = commandList.beginTessellating(region.getTessellation())) {
                     if(pointerBuffer == null) {
                         drawCommandList.multiDrawArraysIndirect(pointer, batch.getCount(), 0 /* tightly packed */);
@@ -266,15 +277,43 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
         FrameProfiler.add(FrameProfiler.DRAW_GL, drawStart);
 
+        this.logDrawStats();
         this.pendingBatches.clear();
     }
 
+    // TEMPORARY instrumentation: remove after the draw-call investigation.
+    private void logDrawStats() {
+        long now = System.nanoTime();
+
+        if (now - this.statWindow < 5_000_000_000L) {
+            return;
+        }
+
+        this.statWindow = now;
+
+        StringBuilder line = new StringBuilder("[DRAW COUNT]");
+
+        for (BlockRenderPass pass : BlockRenderPass.VALUES) {
+            int ordinal = pass.ordinal();
+
+            line.append(' ').append(pass.name().toLowerCase())
+                    .append('=').append(this.statCalls[ordinal])
+                    .append('/').append(this.statCommands[ordinal]);
+
+            this.statCalls[ordinal] = 0;
+            this.statCommands[ordinal] = 0;
+        }
+
+        Relictium.logger().info(line.toString());
+    }
+
     private static final Comparator<ChunkRegion<?>> REGION_REVERSER = Comparator.<ChunkRegion<?>>comparingDouble(r -> r.camDistance).reversed();
+    private static final Comparator<ChunkRegion<?>> REGION_ORDER = Comparator.<ChunkRegion<?>>comparingDouble(r -> r.camDistance);
 
     private void buildCommandBuffer() {
         this.commandClientBufferBuilder.begin();
 
-        if(this.reverseRegions) {
+        if(this.regionCamera != null) {
             ChunkCameraContext camera = this.regionCamera;
             for (ChunkRegion<?> region : this.pendingBatches) {
                 float x = camera.getChunkModelOffset(region.getCenterBlockX(), camera.blockOriginX, camera.originX);
@@ -283,7 +322,9 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                 region.camDistance = x * x + y * y + z * z;
             }
 
-            this.pendingBatches.sort(REGION_REVERSER);
+            // Opaque passes draw near-to-far so early-Z rejects occluded fragments; the
+            // translucent pass draws far-to-near for correct blending.
+            this.pendingBatches.sort(this.reverseRegions ? REGION_REVERSER : REGION_ORDER);
         }
 
         for (ChunkRegion<?> region : this.pendingBatches) {
@@ -355,18 +396,26 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
             int mask = 0b1;
 
-            for (int i = 0; i < ModelQuadFacing.COUNT; i++) {
-                if ((visible & mask) != 0) {
-                    long part = state.getModelPart(i);
-                    int count = BufferSlice.unpackLength(part);
+            if (Relictium.options().advanced.mergeChunkDrawCommands) {
+                int total = state.getTotalPartCount();
 
-                    // A section-wide face mask can include faces absent from this pass.
-                    if (count > 0) {
-                        batch.addIndirectDrawCall(BufferSlice.unpackStart(part), count, index, 1);
-                    }
+                if (total > 0) {
+                    batch.addIndirectDrawCall(state.getTotalPartStart(), total, index, 1);
                 }
+            } else {
+                for (int i = 0; i < ModelQuadFacing.COUNT; i++) {
+                    if ((visible & mask) != 0) {
+                        long part = state.getModelPart(i);
+                        int count = BufferSlice.unpackLength(part);
 
-                mask <<= 1;
+                        // A section-wide face mask can include faces absent from this pass.
+                        if (count > 0) {
+                            batch.addIndirectDrawCall(BufferSlice.unpackStart(part), count, index, 1);
+                        }
+                    }
+
+                    mask <<= 1;
+                }
             }
 
             it.advance();

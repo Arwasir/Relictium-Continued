@@ -2,6 +2,7 @@ package me.jellysquid.mods.sodium.client.render.chunk.backends.oneshot;
 
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.buffer.MeshBufferPool;
+import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.gl.device.DrawCommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
@@ -48,10 +49,11 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
                     }
 
                     state.upload(commandList, mesh);
-                    // For code simplicity, ChunkOneshotGraphicsState stores the buffer unconditionally
-                    // Reset it here if the pass isn't translucent, as we don't want to store useless
-                    // buffers
-                    if(!pass.isTranslucent()) {
+                    // The CPU copy is only needed by the translucency sort task. When sorting is
+                    // disabled it is pure retained memory (and keeps direct buffers out of the pool).
+                    boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting;
+
+                    if (!retainCopy) {
                         ByteBuffer retained = state.getTranslucencyData();
                         state.setTranslucencyData(null);
                         MeshBufferPool.release(retained);
@@ -99,6 +101,16 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
     protected void buildBatch(ChunkOneshotGraphicsState state, int visibleFaces) {
         GlMultiDrawBatch batch = this.batch;
         batch.begin();
+
+        if (Relictium.options().advanced.mergeChunkDrawCommands) {
+            int total = state.getTotalPartCount();
+
+            if (total > 0) {
+                batch.addChunkRender(0, total);
+            }
+
+            return;
+        }
 
         for (int i = 0; i < ModelQuadFacing.COUNT; i++) {
             if ((visibleFaces & (1 << i)) == 0) {

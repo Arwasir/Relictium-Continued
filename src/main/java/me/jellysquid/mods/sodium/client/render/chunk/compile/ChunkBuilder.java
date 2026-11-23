@@ -53,6 +53,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     private final Deque<Throwable> failureQueue = new ConcurrentLinkedDeque<>();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicInteger activeWorkers = new AtomicInteger();
     private final List<Thread> threads = new ArrayList<>();
 
     private ClonedChunkSectionCache sectionCache;
@@ -74,9 +75,23 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     /**
      * Returns the remaining number of build tasks which should be scheduled this frame. If an attempt is made to
      * spawn more tasks than the budget allows, it will block until resources become available.
+     *
+     * <p>The per-worker admission limit is raised when a large rebuild backlog exists: the render
+     * thread prepares every task (and its 27-section slice) before a worker can start, so a fixed
+     * limit of 2 per worker caps drain throughput at ~1.4k tasks/s while workers sit idle.</p>
      */
-    public int getSchedulingBudget() {
-        return Math.max(0, (this.limitThreads * TASK_QUEUE_LIMIT_PER_WORKER) - this.buildQueueSize.get());
+    public int getSchedulingBudget(int backlog) {
+        int perWorker = backlog > 256 ? 8 : TASK_QUEUE_LIMIT_PER_WORKER;
+
+        return Math.max(0, (this.limitThreads * perWorker) - this.buildQueueSize.get());
+    }
+
+    public int getBuildQueueSize() {
+        return this.buildQueueSize.get();
+    }
+
+    public int getActiveWorkerCount() {
+        return this.activeWorkers.get();
     }
 
     /**
@@ -401,6 +416,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
                 long buildStart = FrameProfiler.beginBuild();
 
+                ChunkBuilder.this.activeWorkers.incrementAndGet();
+
                 try {
                     // Perform the build task with this worker's local resources and obtain the result
                     result = job.task.performBuild(this.cache, this.bufferCache, job);
@@ -410,6 +427,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                     Relictium.logger().error("Chunk build failed", e);
                     continue;
                 } finally {
+                    ChunkBuilder.this.activeWorkers.decrementAndGet();
                     FrameProfiler.endBuild(buildStart);
                     job.task.releaseResources();
                 }

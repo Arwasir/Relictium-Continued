@@ -17,6 +17,8 @@ public class MultidrawGraphicsState extends ChunkGraphicsState {
 
     private final GlBufferSegment segment;
     private final long[] parts;
+    private final int totalPartStart;
+    private final int totalPartCount;
 
     public MultidrawGraphicsState(ChunkRenderContainer<?> container, ChunkRegion<MultidrawGraphicsState> region, GlBufferSegment segment, ChunkMeshData meshData, GlVertexFormat<?> vertexFormat) {
         super(container);
@@ -26,6 +28,8 @@ public class MultidrawGraphicsState extends ChunkGraphicsState {
 
         this.parts = new long[ModelQuadFacing.COUNT];
 
+        int totalCount = 0;
+
         for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
             ModelQuadFacing facing = entry.getKey();
             BufferSlice slice = entry.getValue();
@@ -34,7 +38,19 @@ public class MultidrawGraphicsState extends ChunkGraphicsState {
             int count = slice.len / vertexFormat.getStride();
 
             this.parts[facing.ordinal()] = BufferSlice.pack(start, count);
+            totalCount += count;
         }
+
+        this.totalPartStart = segment.getStart() / vertexFormat.getStride();
+        this.totalPartCount = totalCount;
+    }
+
+    public int getTotalPartStart() {
+        return this.totalPartStart;
+    }
+
+    public int getTotalPartCount() {
+        return this.totalPartCount;
     }
 
     @Override

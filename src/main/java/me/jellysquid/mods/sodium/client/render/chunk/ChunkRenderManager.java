@@ -533,7 +533,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.builder.cleanupSectionCache();
         FrameProfiler.add(FrameProfiler.CACHE, cacheStart);
 
-        int budget = this.builder.getSchedulingBudget();
+        int budget = this.builder.getSchedulingBudget(this.rebuildQueue.size() + this.importantRebuildQueue.size());
         int submitted = 0;
 
         // Important rebuilds go first, but they are bounded like every other class now. The
@@ -581,6 +581,24 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.builder.handleFailures();
 
         FrameProfiler.add(FrameProfiler.UPLOAD, uploadStart);
+
+        this.logQueueState();
+    }
+
+    private long lastQueueLog;
+
+    private void logQueueState() {
+        long now = System.nanoTime();
+
+        if (now - this.lastQueueLog < 5_000_000_000L) {
+            return;
+        }
+
+        this.lastQueueLog = now;
+
+        Relictium.logger().info("[QUEUE] build={} rebuild={} important={} sort={} busy={}",
+                this.builder.getBuildQueueSize(), this.rebuildQueue.size(), this.importantRebuildQueue.size(),
+                this.sortQueue.size(), this.builder.getActiveWorkerCount());
     }
 
     public void markDirty() {
