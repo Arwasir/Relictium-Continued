@@ -3,6 +3,8 @@ package me.jellysquid.mods.sodium.client.util;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
@@ -67,6 +69,19 @@ public final class FrameProfiler {
     private static int spike4;
     private static int spike10;
     private static int spike20;
+
+    private static final BufferPoolMXBean DIRECT_BUFFER_POOL = findBufferPool("direct");
+    private static final BufferPoolMXBean MAPPED_BUFFER_POOL = findBufferPool("mapped");
+
+    private static BufferPoolMXBean findBufferPool(String name) {
+        for (BufferPoolMXBean pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
+            if (name.equals(pool.getName())) {
+                return pool;
+            }
+        }
+
+        return null;
+    }
 
     private FrameProfiler() {
     }
@@ -209,11 +224,23 @@ public final class FrameProfiler {
 
         long builds = BUILD_COUNT.sum();
 
-        Relictium.logger().info("[FRAME] build avg={}ms n={} max={}ms | direct=+{} MiB | spikes(4-10/10-20/20+ms)={}/{}/{}",
+        long directCount = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getCount() : -1L;
+        long directBytes = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getMemoryUsed() : 0L;
+        long mappedCount = MAPPED_BUFFER_POOL != null ? MAPPED_BUFFER_POOL.getCount() : -1L;
+        long mappedBytes = MAPPED_BUFFER_POOL != null ? MAPPED_BUFFER_POOL.getMemoryUsed() : 0L;
+
+        Runtime runtime = Runtime.getRuntime();
+        long heapUsed = runtime.totalMemory() - runtime.freeMemory();
+
+        Relictium.logger().info("[FRAME] build avg={}ms n={} max={}ms | direct=+{} MiB | spikes(4-10/10-20/20+ms)={}/{}/{} | "
+                        + "heap={}MiB directPool={}buf/{}MiB mappedPool={}buf/{}MiB",
                 builds == 0L ? "0.00" : format(BUILD_TOTAL.sum() / (double) builds / NANOS_PER_MILLI),
                 builds, format(BUILD_MAX.get() / NANOS_PER_MILLI),
                 format(DIRECT_BYTES.sum() / 1048576.0),
-                4, spike4, spike10, spike20);
+                spike4, spike10, spike20,
+                format(heapUsed / 1048576.0),
+                directCount, format(directBytes / 1048576.0),
+                mappedCount, format(mappedBytes / 1048576.0));
 
         Arrays.fill(TOTALS, 0L);
         Arrays.fill(MAXIMA, 0L);

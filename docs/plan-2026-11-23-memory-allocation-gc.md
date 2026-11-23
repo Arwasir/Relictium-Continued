@@ -16,6 +16,22 @@ compiled only / unverified / verified <date> / DEAD <what was refuted>.
   same seconds.
 - Direct allocation measured by the profiler: +40-152 MiB per 5 s during load,
   ~4 KB per rebuilt pass after the mesh pool.
+- 2026-11-23 direct-pool run (32 RD, sorting on): after the young GC at
+  21:52:10 the JVM held 8,560 live direct buffers totalling 465 MiB; the peak
+  before that GC was 12,163 buffers / 503 MiB. The 3,603 buffers / 38 MiB
+  reclaimed are sort-copy garbage; the surviving 8,560 / 465 MiB are the
+  retained translucency copies plus the 64 MiB mesh pool. Heap used moved
+  between 1.7 and 4.1 GiB of 9.15 GiB committed.
+- Young GC in the same run: 16 pauses, max 75.3 ms during load, 20.6 ms at
+  21:52:10 - exactly the `[HITCH] other=22.41 ms` of that second. The 21:51:47
+  hitch was `present=14.96 ms`, not GC.
+- The translucency sort scan is gated by camera *translation* > 1 block
+  (`checkTranslucencyCameraMoved`); rotation alone does not schedule sorts.
+- Instrument bug found and fixed 2026-11-23: `[FRAME] build` passed one extra
+  literal `4` for the three spike placeholders, shifting every later field.
+  The printed `heap=` was really `spike20`, `directPool=<heapUsed>/<count>`,
+  `mappedPool=<directMiB>/<mappedCount>`. Lines from the old build must not be
+  read literally.
 - Launcher heap is ~8.8 GB committed (`-Xms`, `AlwaysPreTouch`); this plan does
   not change JVM flags.
 
@@ -76,7 +92,11 @@ but it removes noise from the JFR picture.
 
 With `translucency_sorting=true` every visible translucent section retains a
 CPU copy, and each sort creates a new copy. Old copies are currently left to
-GC. Plan:
+GC. Measured 2026-11-23: the retained set is ~8.5k buffers / 465 MiB after a
+young GC; a sort cycle adds buffers acquired from `MeshBufferPool`, and the
+replaced graphics state's `translucencyData` is dropped without `release`, so
+it only becomes Cleaner garbage (3.6k buffers / 38 MiB reclaimed by one young
+GC). Plan:
 
 - When a graphics state is replaced, move its old `translucencyData` to a
   deferred release queue.
