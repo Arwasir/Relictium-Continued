@@ -102,7 +102,7 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
         GlMultiDrawBatch batch = this.batch;
         batch.begin();
 
-        if (Relictium.options().advanced.mergeChunkDrawCommands) {
+        if (Relictium.options().advanced.mergeChunkDrawCommands && this.getActivePass() == BlockRenderPass.SOLID) {
             int total = state.getTotalPartCount();
 
             if (total > 0) {

@@ -396,7 +396,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
             int mask = 0b1;
 
-            if (Relictium.options().advanced.mergeChunkDrawCommands) {
+            if (Relictium.options().advanced.mergeChunkDrawCommands && this.getActivePass() == BlockRenderPass.SOLID) {
                 int total = state.getTotalPartCount();
 
                 if (total > 0) {

@@ -472,6 +472,20 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         return render;
     }
 
+    private double lastCameraContextX, lastCameraContextY, lastCameraContextZ;
+    private ChunkCameraContext cameraContext;
+
+    private ChunkCameraContext getCameraContext(double x, double y, double z) {
+        if (this.cameraContext == null || x != this.lastCameraContextX || y != this.lastCameraContextY || z != this.lastCameraContextZ) {
+            this.cameraContext = new ChunkCameraContext(x, y, z);
+            this.lastCameraContextX = x;
+            this.lastCameraContextY = y;
+            this.lastCameraContextZ = z;
+        }
+
+        return this.cameraContext;
+    }
+
     public void renderLayer(BlockRenderPass pass, double x, double y, double z) {
         ChunkRenderList<T> chunkRenderList = this.chunkRenderLists[pass.ordinal()];
         ChunkRenderListIterator<T> iterator = chunkRenderList.iterator(pass.isTranslucent());
@@ -495,7 +509,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             }
 
             long renderStart = FrameProfiler.begin();
-            this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
+            this.backend.render(commandList, iterator, this.getCameraContext(x, y, z));
             FrameProfiler.add(FrameProfiler.PASS_RENDER, renderStart);
             FrameProfiler.add(FrameProfiler.PASS_BASE + pass.ordinal(), renderStart);
 
