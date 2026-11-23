@@ -32,6 +32,16 @@ compiled only / unverified / verified <date> / DEAD <what was refuted>.
   The printed `heap=` was really `spike20`, `directPool=<heapUsed>/<count>`,
   `mappedPool=<directMiB>/<mappedCount>`. Lines from the old build must not be
   read literally.
+- Fixed-probe run 2026-11-23 22:01-22:04 (`launcher.log`): heap used
+  1,253-5,672 MiB; direct pool 7,313-9,542 buffers / 427-492 MiB; mapped 0.
+  Builds peaked at 8,356 per 5 s with `direct=+72.81 MiB`; at rest the frame
+  was 2.70 ms. Two 28-29 ms hitches were GL stalls (`pass=21.7`, `gl=20.7`),
+  not GC.
+- Young GC in that run: 17 pauses, max 84.5 ms during load. Live heap after
+  GC grew 18 -> 137 -> 448 -> 671 -> 1,068 -> 1,322 -> 1,505 -> 1,754 MiB as
+  the world loaded, while Eden was resized from 2.6 to 4.4 GiB. The pauses are
+  dominated by promoting the loaded world, not by mesh temporaries; the direct
+  pool contributes only 38-65 MiB of garbage per cycle.
 - Launcher heap is ~8.8 GB committed (`-Xms`, `AlwaysPreTouch`); this plan does
   not change JVM flags.
 
