@@ -247,8 +247,8 @@ compare sample counts and build counts, not wall-clock impressions.
   load/movement. `cull add` was 1.78-1.92 ms in the same range as the old build,
   so the FIFO gain is not visible in wall-clock without a JFR comparison.
 - Hitches: 12-20 ms `other` (young GC), 20.2 ms integrated tick, one 23.06 ms
-  frame with `update=17.91` but `cull=4.35`. The remainder points at
-  `updateChunks`/task preparation (`WorldSlice.prepare` + `copyBlocks` on the
-  render thread) rather than the BFS; add a per-phase timer before changing the
-  admission budget.
+  frame with `update=17.91` but `cull=4.35`. `gc.log` has a 12.9 ms young pause
+  at 21:48:21, so the remainder is GC inside the measured update, not task
+  preparation. Every 20-23 ms hitch in this run matches a 12-18 ms GC pause;
+  load-time pauses reached 68.8 ms.
 - Direct pool: 5,776-8,318 buffers / 296-394 MiB; heap 1.95-3.36 GiB.
