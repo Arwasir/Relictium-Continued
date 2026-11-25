@@ -69,34 +69,43 @@ Workers:
 | 300 | `BitSet.ensureCapacity` (client-side buffer-builder sort mixin) |
 | 273 | `BlockRenderPassManager.getRenderPassId` (`Reference2IntArrayMap`) |
 
-## Finding 1 - duplicate rebuild/sort queue entries (P0, bug)
+## Finding 1 - scheduler queue type, stale entries and the shadow pass (P0)
 
-`ChunkRenderManager.addChunk` enqueues a section while `needsRebuild` is true.
-`needsRebuild` is only cleared when the task is created
-(`createRebuildTask` -> `cancelRebuildTask`), so every frame a section that is
-still waiting in the queue is enqueued again. `updateChunks` (lines 558-585)
-dequeues without checking `needsRebuild`/`needsSort`, so stale duplicates are
-built or sorted again; `filterChunkBuilds` only discards the extra upload
-after the work is done. The sort path has the same defect, plus a race:
-`createSortTask` calls `cancelRebuildTask`, so a stale sort entry dequeued
-after a block update can clear `needsRebuild` and cancel a required rebuild.
+The queues were changed from `ObjectArrayFIFOQueue` to
+`ObjectHeapPriorityQueue` for near-first ordering. Oculus's
+`MixinChunkRenderManager` shadows `importantRebuildQueue` and `rebuildQueue` as
+`ObjectArrayFIFOQueue` and redirects their `reset()` field accesses for the
+shadow pass. With the heap type those injections cannot apply: this is a hard
+seam break, not just a perf regression. The heap also costs O(log n) per
+enqueue; `update()` rebuilds the queues from the visible list every frame, so
+the 2,099 `addChunk` samples are one heap insertion per dirty visible section
+per frame, not duplicates (`scheduleRebuild` already suppresses re-enqueueing
+of an already-dirty section, and `reset()` clears the queues each main pass).
 
-The 2,099 client samples in `rebuildQueue.enqueue`, the 17k `[QUEUE] rebuild`
-backlog and the 8,356 builds per 5 s are consistent with this.
+The sort queue has two additional problems:
 
-Fix (smallest):
-- In `updateChunks`, validate after dequeue:
-  - rebuild: skip when `!render.needsRebuild() || !render.canRebuild()`;
-  - sort: skip when `!render.needsSort() || render.needsRebuild() || !render.canRebuild()`.
-- Add `rebuildQueued`/`sortQueued` flags on `ChunkRenderContainer` and set/clear
-  them on enqueue/dequeue so the priority queue never holds the same section
-  twice. This also keeps `queueDistance` stable while the object is in the heap.
-- Do not change the Oculus seam: no method signature, pass order or shadow-list
-  field changes.
+- `createSortTask` calls `cancelRebuildTask`; a stale sort entry dequeued after
+  a block update can clear `needsRebuild` and cancel a required rebuild;
+- `reset()` clears the sort queue. Oculus's shadow pass calls `update()` before
+  the main pass and its redirects only preserve the two rebuild queues, so the
+  sorts queued by the previous main pass are discarded every frame while
+  shadows are rendered.
 
-Acceptance: `[QUEUE] rebuild` equals the number of distinct dirty sections;
-`[FRAME] build n` drops for the same scene; `[FRAME] update/cull add` drops;
-JFR `addChunk` samples disappear.
+Fix (implemented in this slice):
+
+- restore `ObjectArrayFIFOQueue` for both rebuild queues and the sort queue;
+  remove the distance comparator and `queueDistance` writes (FIFO order is the
+  culler's visible-list order, which is already roughly near-first);
+- validate entries when dequeued: `needsRebuild`/`canRebuild` for rebuilds,
+  `needsSort && !needsRebuild && canRebuild` for sorts;
+- make the sort queue persistent: do not clear it in `reset()`; add a
+  `sortQueued` flag on `ChunkRenderContainer` so a section is queued once, and
+  clear it on dequeue.
+
+Acceptance: `[QUEUE]` reflects unique entries; `[FRAME] update/cull add` drops
+during load; Oculus's `MixinChunkRenderManager` applies and the shadow pass
+still preserves rebuilds; with shaders on, translucency sorts survive the
+shadow pass.
 
 ## Finding 2 - per-face model fetch and virtual side check (P0, workers)
 
@@ -184,6 +193,33 @@ Fix:
 - Direct-buffer pool ~430 MiB: retained translucency copies by design with
   `translucency_sorting=true`; Phase 4 only trims churn.
 - JVM flags: off limits per project rules.
+
+## Oculus seam constraints per slice
+
+These are load-bearing and must be re-checked in every slice:
+
+- Finding 1: `importantRebuildQueue`/`rebuildQueue` stay
+  `ObjectArrayFIFOQueue`; `reset()` keeps calling `clear()` on those two fields
+  so Oculus's field redirects match; `updateChunks()` stays cancellable at HEAD
+  for the shadow pass; `addChunk` keeps at least one `render.canRebuild()` call
+  for Oculus's redirect.
+- Finding 2: `BlockRenderer.renderModel` signature stays unchanged (Oculus
+  injects at HEAD); `renderQuad` keeps the `ColorABGR.mul(int, float)` call
+  (Oculus redirects it for separate AO).
+- Finding 3: `ChunkRenderRebuildTask.performBuild` signature stays; keep the
+  call sites for `ChunkBuildBuffers.setRenderOffset(III)`,
+  `BlockRenderer.renderModel(...)`, `FluidRenderer.render(...)` and
+  `Block.hasTileEntity(IBlockState)` - the block_id mixin uses `require = 1` on
+  all of them. Hoisting the model/extended state around the layer loop is only
+  safe while those calls remain and `performBuild`'s parameters do not change.
+- Finding 4: `ChunkGraphCuller.computeVisible` and `isSectionVisible`
+  signatures and the main/shadow frame split stay; Oculus's debug mixin injects
+  at `computeVisible` RETURN and `ShadowRenderer` relies on the frame marking.
+- Finding 5: `WorldSlice.getBrightness` stays (MixinFlatLightPipeline);
+  `GameRendererContext` matrix method signatures stay.
+- Never touch `begin(BlockRenderPass)`, `setupDrawBatches`,
+  `addIndirectDrawCall(IIII)`, `createRegionTessellation`, the shadow
+  list-swap fields, or add a `bindTexture` call in the render package.
 
 ## Order
 
