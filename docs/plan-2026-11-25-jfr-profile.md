@@ -233,3 +233,22 @@ These are load-bearing and must be re-checked in every slice:
 
 Each slice: build, deploy, one 240 s JFR run plus `[FRAME]`/`[QUEUE]`;
 compare sample counts and build counts, not wall-clock impressions.
+
+## Verification run 2026-11-25 21:43 (no Oculus, FIFO queues)
+
+- Loaded jar: 1,338,075 B (`86c5bc6`). No Oculus/Iris, no shaderpack, no
+  `MixinApplyError`; only Ely.by auth timeouts in the log.
+- Load burst: `[QUEUE] rebuild` peaked at 21,225 on FIFO enqueue; builds reached
+  6,763 per 5 s with `direct=+62.5 MiB`; drained to `rebuild=106 sort=60` by
+  21:48:27.
+- The persistent sort queue is observable: `sort=60` while `busy=2`. The old
+  build cleared this queue every `reset()`.
+- Frames: 2.1-2.5 ms at rest (about 400-470 fps), 5.0-7.0 ms during
+  load/movement. `cull add` was 1.78-1.92 ms in the same range as the old build,
+  so the FIFO gain is not visible in wall-clock without a JFR comparison.
+- Hitches: 12-20 ms `other` (young GC), 20.2 ms integrated tick, one 23.06 ms
+  frame with `update=17.91` but `cull=4.35`. The remainder points at
+  `updateChunks`/task preparation (`WorldSlice.prepare` + `copyBlocks` on the
+  render thread) rather than the BFS; add a per-phase timer before changing the
+  admission budget.
+- Direct pool: 5,776-8,318 buffers / 296-394 MiB; heap 1.95-3.36 GiB.
