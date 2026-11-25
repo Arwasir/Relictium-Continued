@@ -7,7 +7,6 @@ import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectHeapPriorityQueue;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.gl.compat.FogHelper;
@@ -44,7 +43,6 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 
@@ -76,15 +74,16 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private final Long2ObjectOpenHashMap<ChunkRenderColumn<T>> columns = new Long2ObjectOpenHashMap<>();
     private final IdTable<ChunkRenderContainer<T>> renders = new IdTable<>(16384);
 
-    private static final Comparator<ChunkRenderContainer<?>> BY_QUEUE_DISTANCE =
-            Comparator.comparingDouble(render -> render.queueDistance);
-
-    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> importantRebuildQueue =
-            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
-    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> rebuildQueue =
-            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
-    private final ObjectHeapPriorityQueue<ChunkRenderContainer<T>> sortQueue =
-            new ObjectHeapPriorityQueue<>(BY_QUEUE_DISTANCE);
+    /*
+     * These queues are FIFO on purpose. Oculus mixes into this class and shadows the two
+     * rebuild queues as ObjectArrayFIFOQueue for its shadow-pass preservation redirects
+     * (MixinChunkRenderManager#reset). Changing the field type silently breaks that mixin
+     * and the shadow pass. The sort queue is internal to Relictium, but it uses the same
+     * type so the pass rules stay uniform.
+     */
+    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> importantRebuildQueue = new ObjectArrayFIFOQueue<>();
+    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> rebuildQueue = new ObjectArrayFIFOQueue<>();
+    private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> sortQueue = new ObjectArrayFIFOQueue<>();
     private final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> unloadQueue = new ObjectArrayFIFOQueue<>();
 
     @SuppressWarnings("unchecked")
@@ -222,15 +221,13 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     private void addChunk(ChunkRenderContainer<T> render) {
         if (render.needsRebuild() && render.canRebuild()) {
-            render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
-
             if (!this.alwaysDeferChunkUpdates && render.needsImportantRebuild()) {
                 this.importantRebuildQueue.enqueue(render);
             } else {
                 this.rebuildQueue.enqueue(render);
             }
-        } else if (render.canRebuild() && !render.getData().isEmpty() && render.needsSort()) {
-            render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
+        } else if (render.canRebuild() && !render.getData().isEmpty() && render.needsSort() && !render.isSortQueued()) {
+            render.setSortQueued(true);
             this.sortQueue.enqueue(render);
         }
 
@@ -333,7 +330,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private void reset() {
         this.rebuildQueue.clear();
         this.importantRebuildQueue.clear();
-        this.sortQueue.clear();
+
+        // Do not clear the sort queue here: Oculus renders a shadow pass that calls
+        // update() before the main pass, and clearing it there would discard the sorts
+        // queued by the previous main pass. Stale entries are validated when drained.
 
         this.visibleBlockEntities.clear();
 
@@ -558,7 +558,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         while (submitted < importantBudget && !this.importantRebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.importantRebuildQueue.dequeue();
 
-            if (render == null) {
+            if (render == null || !render.needsRebuild() || !render.canRebuild()) {
                 continue;
             }
 
@@ -570,6 +570,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         while (submitted < budget && !this.rebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.rebuildQueue.dequeue();
 
+            // The entry was queued on a previous frame and may have been rebuilt or
+            // unloaded since; both cases are cheap to discard here.
+            if (!render.needsRebuild() || !render.canRebuild()) {
+                continue;
+            }
+
             this.builder.deferRebuild(render);
             submitted++;
         }
@@ -578,6 +584,13 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         boolean sortedAnything = false;
         while ((!sortedAnything || submitted < budget) && !this.sortQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.sortQueue.dequeue();
+            render.setSortQueued(false);
+
+            // A rebuild scheduled after this entry was queued produces fresh sorted data;
+            // creating a sort task now would cancel that rebuild in createSortTask().
+            if (!render.needsSort() || render.needsRebuild() || !render.canRebuild()) {
+                continue;
+            }
 
             this.builder.deferSort(render);
             sortedAnything = true;
@@ -693,8 +706,6 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             //
             // TODO: Avoid rebuilding chunks that aren't visible to the player
             if (render.scheduleRebuild(important) && render.canRebuild()) {
-                render.queueDistance = render.getSquaredDistanceXZ(this.cameraX, this.cameraZ);
-
                 (render.needsImportantRebuild() ? this.importantRebuildQueue : this.rebuildQueue)
                         .enqueue(render);
             }

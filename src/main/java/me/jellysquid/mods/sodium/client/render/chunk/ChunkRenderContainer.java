@@ -272,11 +272,18 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     }
 
     /**
-     * Squared XZ distance to the camera at the time this render was queued for a rebuild.
-     * Used only to order the scheduler heaps; it is deliberately frozen per queue entry so
-     * that camera movement cannot invalidate the heap invariant.
+     * Set while this render is present in the persistent translucency sort queue, so the
+     * culler cannot enqueue it twice. Cleared when the entry is dequeued.
      */
-    public double queueDistance;
+    private boolean sortQueued;
+
+    public boolean isSortQueued() {
+        return this.sortQueued;
+    }
+
+    public void setSortQueued(boolean queued) {
+        this.sortQueued = queued;
+    }
 
     /**
      * @return The squared distance from the center of this chunk in the world to the given position
