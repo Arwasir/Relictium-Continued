@@ -421,6 +421,13 @@ spans remain unmeasured.
   loaded. Restart required before judging the fix. The hotfix forces all
   translucent sections to `DYNAMIC` and the threshold to 1 block when
   `translucency_static_classification=false`.
+- Settled view at 22:24-22:25 (same run): 2.56-2.74 ms; render 0.53-0.59,
+  draw setup 0.35-0.40, present 0.25-0.27, `other=1.63-1.71`. The 25.11
+  no-Oculus baseline was 2.11 ms with render 0.58, setup 0.40, present 0.30,
+  `other=0.99`. The chunk path matches; the delta is entirely `other`
+  (+0.65 ms). `[HITCH]` shows `other=13-17 ms` and heap grows
+  2.3->4.5 GiB, so GC is the leading hypothesis, not proven; `[QUEUE]`
+  max_sort=7 and 0 at rest. The hotfix is not loaded in this run.
 
 ## Hotfix 2026-11-26 - classification opt-in
 
