@@ -175,6 +175,12 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
 - For Oculus this changes the translucency baseline: verify glass with shaders
   off/on and compare `[QUEUE] sort`/`directPool` against the 22:29 run
   (max_sort=24, 317.25 MiB). Status `compiled only` until the client run.
+- The 23:06 run still had `translucency_static_classification=false` in
+  `relictium-options.json`, so it remained all-`DYNAMIC` (max_sort=31,
+  directPool=314.53 MiB; 2.19-2.41 ms rest, 2.60-3.28 ms motion). The
+  environment denies writing that config file; it must be changed manually to
+  `true`/`1.0` and the client restarted. Do not use this run as static-sort
+  evidence.
 
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 

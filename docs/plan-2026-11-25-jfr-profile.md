@@ -474,6 +474,27 @@ spans remain unmeasured.
   frame closer to rest; `directPool` below 317 MiB. If static order is wrong,
   revert `translucencyStaticClassification` to false before any further change.
 
+## Run 2026-11-26 23:06 (static-sort jar, option still off) - `verified 2026-11-26` from log
+
+- Run 23:06:13, PID 36700, `relictium-1.2.0.jar` 1,343,590 B (static-sort
+  build). The screenshots show 444 fps in one view and 269 fps after a small
+  camera turn.
+- **Static sort was not active**: `relictium-options.json` contains
+  `"translucency_static_classification": false` (saved by the previous
+  hotfix run), which overrides the new default `true`. The manager therefore
+  still ran all-`DYNAMIC`.
+- `[FRAME]`: 2.19-2.41 ms at rest; 2.60-3.28 ms in motion; max 39 ms.
+  `[QUEUE]` max_sort=31; `directPool=6133buf/314.53 MiB` const. Hitches are
+  present/GC (`present=37.04/28.10`, `other=18.79/21.01`), no errors.
+- The environment denied writing `G:\...\config\relictium-options.json`
+  (`permission.rejected`), so the flag must be changed manually:
+  `"translucency_static_classification": true` and
+  `"translucency_sort_threshold": 1.0`. Restart required.
+- Do not judge the static-sort slice from this run: it is still the
+  all-`DYNAMIC` baseline. After the manual config change, expect
+  `max_sort` to fall, `directPool` below 314 MiB, and the movement frame
+  closer to rest.
+
 ## Hotfix 2026-11-26 - classification opt-in
 
 - The shader-on run at 21:59 (the pack was BSL v10.1.8 at that point, not
