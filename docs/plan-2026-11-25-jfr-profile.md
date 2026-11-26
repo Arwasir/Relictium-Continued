@@ -351,12 +351,21 @@ GPU-driven/meshlets/Nvidium.
 
 ## Run 2026-11-26 21:53 (classification build, Oculus) - `verified 2026-11-26` from logs
 
-- Jar 1,341,673 B; run 21:47:29-21:54; Complementary loaded, but
-  `[TERRAIN FEED]` reports `override=null`, `HFPModelVertexType`,
-  `extended=false` for all passes: the shader terrain programs are not active in
-  this run. `[SHADOW]` is active (`be=18`), `[CHUNKGRAPH]` shadow visible=910 /
-  main visible=2017. Parser warnings: `BIOME_NETHER_WASTES` etc. and
-  `block.10516`.
+- Jar 1,341,673 B; run 21:47:29-21:54. Complementary loaded at 21:47:41 and
+  the terrain used XHFP/Iris until 21:48:44; at 21:48:44 the log says
+  `Shaders are disabled because enableShaders is set to false in
+  oculus.properties` / `[CHAT] Shaders disabled!`, with no re-enable after.
+  From then on `[TERRAIN FEED]` is `override=null`, `HFPModelVertexType`,
+  `extended=false`.
+- **The shadow pass continues after the disable**: `[SHADOW] be=18` from
+  21:48:45 to 21:54:02. This contradicts
+  `FixedFunctionWorldRenderingPipeline.renderShadows` (stub): the runtime
+  toggle-off leaves the Deferred world pipeline/shadow renderer active.
+  `[CHUNKGRAPH]` shadow visible=910 / main visible=2017. Parser warnings:
+  `BIOME_NETHER_WASTES` etc. and `block.10516`.
+- Before the disable, three `[TERRAIN FB] ... viewport=0,0,2048,2048
+  gbufSize=2560x1372 ... err=1282` lines at 21:48:35; no GL error after the
+  disable.
 - `[FRAME]`: 4.10-4.80 ms; render 0.92-1.12, draw setup 0.72-0.87, present
   0.35-0.44, other 2.71-3.07.
 - `[FRAME] build`: `directPool=2040buf/191.32MiB` **constant** over the run
