@@ -348,3 +348,32 @@ GPU-driven/meshlets/Nvidium.
 - Status: `compiled only`; needs an in-client run with glass/water, shaders
   off/on, and an Oculus shadow-pass check. Next: plane-crossing triggers for
   `DYNAMIC`, then index-buffer sorting with Oculus (R-10).
+
+## Run 2026-11-26 21:53 (classification build, Oculus) - `verified 2026-11-26` from logs
+
+- Jar 1,341,673 B; run 21:47:29-21:54; Complementary loaded, but
+  `[TERRAIN FEED]` reports `override=null`, `HFPModelVertexType`,
+  `extended=false` for all passes: the shader terrain programs are not active in
+  this run. `[SHADOW]` is active (`be=18`), `[CHUNKGRAPH]` shadow visible=910 /
+  main visible=2017. Parser warnings: `BIOME_NETHER_WASTES` etc. and
+  `block.10516`.
+- `[FRAME]`: 4.10-4.80 ms; render 0.92-1.12, draw setup 0.72-0.87, present
+  0.35-0.44, other 2.71-3.07.
+- `[FRAME] build`: `directPool=2040buf/191.32MiB` **constant** over the run
+  (`n=0`, `direct=+0.00`). The old build held 926-1008 MiB; the drop follows from
+  retaining CPU copies only for `DYNAMIC`. The earlier "Oculus debug readback"
+  attribution for that growth is now suspect: most of it was retained
+  translucent copies, not probes.
+- `[QUEUE]`: max_sort=37 (was 44), 0 at rest; max_rebuild=21949 at load. No
+  67,600 scan (`update`/`cull` at rest 0.09/0.00).
+- Hitches: 33 ms startup / 344 ms max, `other=27.5` at load (GC), and
+  `present=8.2/15.1` at 21:51:42 (present stalls, not chunk work).
+- Comparison (same table as above): no Oculus 2.11 ms; Oculus shaders off
+  6.40 ms; Oculus shaders on with XHFP override 12.55 ms; this run 4.33-4.80 ms
+  **without the shader terrain override**, so it is not a full shader-terrain
+  measurement. The remaining gap vs no Oculus is `other` (shadow pass,
+  composite/per-pass) + present; the chunk path is unchanged.
+
+Next diagnostics: why `override=null` (pack terrain program selection/compile),
+honor `shadowBlockEntities` (`be=18`), and measure the shadow/composite spans
+inside Oculus.
