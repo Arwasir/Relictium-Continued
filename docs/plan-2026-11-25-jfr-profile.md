@@ -252,3 +252,99 @@ compare sample counts and build counts, not wall-clock impressions.
   preparation. Every 20-23 ms hitch in this run matches a 12-18 ms GC pause;
   load-time pauses reached 68.8 ms.
 - Direct pool: 5,776-8,318 buffers / 296-394 MiB; heap 1.95-3.36 GiB.
+
+## Adaptive translucency sort scheduling (2026-11-26)
+
+Current: `checkTranslucencyCameraMoved` triggers at >1 block (3D), scans all
+`renders` (67,600) and schedules visible translucent sections within
+`translucencyBlockRenderDistance` (96 blocks at RD >= 24). The sort radius is the
+relevant scale, not the full 512-block view: 1 block at 96 blocks is ~0.6 deg /
+~15 px, at 10 blocks it is ~5.7 deg. A fixed 1-block threshold is too aggressive
+for the far half of the sort radius and fine for the near half.
+
+Design:
+
+- store `lastSortX/Y/Z` per `ChunkRenderContainer`; threshold =
+  `clamp(distanceToSection * 0.05, 1.0, 8.0)` (relative 5%, min 1 block, max 8;
+  configurable).
+- schedule from `addChunk` (visible sections only); remove the O(67,600) scan and
+  the global `hasCameraMovedTranslucent` flag.
+- keep the persistent sort queue + `sortQueued`; after a rebuild the translucent
+  mesh is already sorted at build time, so mark `lastSort` to the build camera.
+- `translucencySortDistance` config (default 96, range 32-96).
+- expected: near sections still sort at ~1 block; 40-block sections at 2;
+  96-block at ~4.8; no scan; fewer direct copies.
+- Oculus seam unchanged; `gbuffers_water` receives the same sorted buffer.
+- test: JFR movement vs stationary; `[QUEUE] sort`, `[FRAME] update/cull`,
+  direct bytes; glass/water rig with thresholds 1/2/4/8.
+
+## Prior art: how modern mods avoid 67k sorting (2026-11-26)
+
+### Sodium (`I:\MINECRAFT_MODS\sodium`)
+
+- `translucent_sorting\TranslucentGeometryCollector` classifies each section
+  during meshing into `SortType`: `NONE`, `STATIC_NORMAL_RELATIVE`,
+  `STATIC_TOPO`, `DYNAMIC`. Static sections are sorted once; they get no
+  movement trigger.
+- `trigger\SortTriggering` + `trigger\GFNITriggers`: global interval trees of
+  translucent **face planes**, bucketed by normal. `CameraMovement(start, end)`;
+  `NormalList.processMovement` dot-products the movement with the normal and
+  queries only the crossed distance interval (`NormalList:81-100`). Cost is
+  O(crossed planes), not O(67,600).
+- Dynamic sorts run on the worker: `ChunkBuilderSortingTask` calls
+  `sorter.writeIndexBuffer`; `DefaultChunkRenderer:256-277` draws a sorted
+  **index buffer** per geometry set, no vertex copy.
+- `SodiumWorldRenderer:326-328` selects
+  `SortBehavior.DYNAMIC_DEFER_NEARBY_ZERO_FRAMES` (nearby priority, zero-frame
+  defer) for normal play.
+
+### Embeddium (`I:\MINECRAFT_MODS\embeddium`)
+
+- `TranslucentQuadAnalyzer` levels: `NONE` (all quads on one plane, no sort),
+  `STATIC` (one sort at meshing), `DYNAMIC` (on camera movement).
+  `SortState.requiresDynamicSorting()`.
+- `ChunkBufferSorter.sort(indexBuffer, sortState, x, y, z)` sorts an **index
+  buffer**; static uses a fake camera offset along the shared normal. No vertex
+  copy.
+- `Embeddium.canApplyTranslucencySorting()` is false when Nvidium is enabled
+  (`ShaderModBridge.isNvidiumEnabled`); Nvidium replaces the terrain renderer.
+
+### Nvidium
+
+GPU-driven mesh-shader terrain (NV mesh shaders), indirect draws and GPU
+culling; no CPU section sort. Not portable to 1.12/LWJGL 2 and not compatible
+with the Oculus XHFP/patched-shader seam; the alignment plan already rejects
+GPU-driven/meshlets/Nvidium.
+
+### Implications for Relictium
+
+1. Classify sections at build into NONE/STATIC/DYNAMIC; sort static once. This
+   alone removes most glass/water re-sorts (coplanar sections never re-sort).
+2. Remove the 67k scan; schedule from visible sections (already planned).
+3. For DYNAMIC sections, replace the 1-block threshold with plane-crossing
+   triggers (Sodium GFNI) or a per-section adaptive threshold as the first step.
+4. Index-buffer sorting instead of vertex copies is the long-term fix; it
+   changes the draw path (`addIndirectDrawCall`/`glMultiDrawElementsIndirect`)
+   and must be coordinated with Oculus (R-10).
+
+## Implementation 2026-11-26 - classification slice (`compiled only`)
+
+- New `TranslucencySortLevel` (`NONE`/`STATIC`/`DYNAMIC`).
+- `ChunkBufferSorter.classify` reads the facing slices: `UNASSIGNED` or
+  non-parallel facings -> `DYNAMIC`; all parallel and coplanar -> `NONE`;
+  parallel with different plane offsets -> `STATIC`.
+- `ChunkBuildBuffers.createMesh` sorts only `STATIC`/`DYNAMIC`; `NONE` keeps the
+  mesher order (order does not matter for coplanar quads).
+- The level travels through `ChunkMeshData` -> `ChunkRenderData` ->
+  `ChunkRenderContainer`.
+- Multidraw/oneshot retain the CPU translucent copy only for `DYNAMIC`;
+  `NONE`/`STATIC` release the upload buffer immediately.
+- `ChunkRenderManager` no longer scans all 67,600 renders. Sorts are scheduled
+  from `addChunk` for visible `DYNAMIC` sections, with a per-section movement
+  threshold (`translucency_sort_threshold`, default 4 blocks) and the existing
+  persistent queue/`sortQueued` dedup.
+- Oculus seam untouched: no draw-path, attribute, indirect-command or mixin
+  target changes.
+- Status: `compiled only`; needs an in-client run with glass/water, shaders
+  off/on, and an Oculus shadow-pass check. Next: plane-crossing triggers for
+  `DYNAMIC`, then index-buffer sorting with Oculus (R-10).
