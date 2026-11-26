@@ -38,7 +38,8 @@ public class SodiumGameOptions {
         public boolean allowDirectMemoryAccess = true;
         public boolean ignoreDriverBlacklist = false;
         public boolean translucencySorting = false;
-        public float translucencySortThreshold = 4.0F;
+        public boolean translucencyStaticClassification = false;
+        public float translucencySortThreshold = 1.0F;
         public boolean mergeChunkDrawCommands = true;
         public boolean disableIncompatibleModWarnings = false;
     }

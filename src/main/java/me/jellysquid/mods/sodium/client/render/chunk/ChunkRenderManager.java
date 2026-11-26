@@ -132,6 +132,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         float sortThreshold = Relictium.options().advanced.translucencySortThreshold;
 
+        if (!Relictium.options().advanced.translucencyStaticClassification) {
+            // The classification is opt-in until the static/none order is verified
+            // with shaders; restore the old 1-block movement threshold for safety.
+            sortThreshold = 1.0F;
+        }
+
         if (!(sortThreshold >= 1.0F)) {
             sortThreshold = 1.0F;
         }

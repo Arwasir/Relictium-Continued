@@ -124,7 +124,11 @@ public class ChunkBuildBuffers {
         buffer.flip();
 
         if (sortTranslucent && pass.isTranslucent()) {
-            TranslucencySortLevel sortLevel = ChunkBufferSorter.classify(vertexType, buffer, meshData);
+            TranslucencySortLevel sortLevel = TranslucencySortLevel.DYNAMIC;
+
+            if (Relictium.options().advanced.translucencyStaticClassification) {
+                sortLevel = ChunkBufferSorter.classify(vertexType, buffer, meshData);
+            }
 
             if (sortLevel != TranslucencySortLevel.NONE) {
                 ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
