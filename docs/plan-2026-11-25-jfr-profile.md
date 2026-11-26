@@ -452,6 +452,28 @@ spans remain unmeasured.
   to avoid sorting every translucent section on movement, then index-buffer
   sorting with Oculus (R-10).
 
+## Static sort 2026-11-26 22:46 - `compiled only`, deployed
+
+- Embeddium-style static sort ported: `STATIC` sections are sorted once at build
+  with a canonical camera on the shared normal (`ChunkBufferSorter.sortStaticFormat`,
+  `getStaticDistanceHFP/SFP`), not with the real camera. The order is invariant
+  under camera movement along the normal, so `STATIC` needs no runtime sort and no
+  retained CPU copy.
+- `NONE` has no retained copy and no sort. `DYNAMIC` keeps the existing
+  retained copy and 1-block re-sort. `ChunkRenderContainer.rebuildableForTranslucents`
+  stays `level == DYNAMIC`, so static sections never enter the sort queue.
+- Defaults: `translucencyStaticClassification=true`; the manager forces the
+  dynamic movement threshold to 1 block (the config 4.0 is clamped for
+  correctness).
+- Build: `clean compileJava reobfJar` SUCCESS; jar 1,343,590 B, SHA-256
+  `249BB8C47F07074E7BE0297E56E4EC6C1038CD46E78F3EC0CA695ED47C4F2449`;
+  deployed `.bak-20261126-2252`. The running client (PID 11072) started
+  before the deploy and still has the old jar loaded.
+- Status: `compiled only` until a client run with glass, shaders off, no
+  Oculus. Acceptance: glass correct; `[QUEUE] sort` only for `DYNAMIC`; movement
+  frame closer to rest; `directPool` below 317 MiB. If static order is wrong,
+  revert `translucencyStaticClassification` to false before any further change.
+
 ## Hotfix 2026-11-26 - classification opt-in
 
 - The shader-on run at 21:59 (the pack was BSL v10.1.8 at that point, not

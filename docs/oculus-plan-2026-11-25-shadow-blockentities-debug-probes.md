@@ -163,6 +163,19 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
 - Для Oculus это новый baseline: сортировка Relictium проверена без Oculus;
   следующий срез — plane-crossing триггеры, затем index-buffer (R-10).
 
+### 2.1.3. Static sort 22:46 - `compiled only`, deployed
+
+- Relictium now sorts `STATIC` translucent sections once at build with the
+  canonical normal-relative camera, like Embeddium; `STATIC` has no retained
+  CPU copy and never enters the runtime sort queue. `DYNAMIC` keeps the
+  retained copy and 1-block threshold.
+- Jar 1,343,590 B, SHA-256
+  `249BB8C47F07074E7BE0297E56E4EC6C1038CD46E78F3EC0CA695ED47C4F2449`,
+  backup `.bak-20261126-2252`. The client must be restarted to load it.
+- For Oculus this changes the translucency baseline: verify glass with shaders
+  off/on and compare `[QUEUE] sort`/`directPool` against the 22:29 run
+  (max_sort=24, 317.25 MiB). Status `compiled only` until the client run.
+
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 
 - `[TERRAIN FEED]` до 21:48:44:
