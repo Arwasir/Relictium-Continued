@@ -11,6 +11,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.BakedChunkM
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelVertexTransformer;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkModelOffset;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
@@ -123,7 +124,13 @@ public class ChunkBuildBuffers {
         buffer.flip();
 
         if (sortTranslucent && pass.isTranslucent()) {
-            ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
+            TranslucencySortLevel sortLevel = ChunkBufferSorter.classify(vertexType, buffer, meshData);
+
+            if (sortLevel != TranslucencySortLevel.NONE) {
+                ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
+            }
+
+            meshData.setTranslucencySortLevel(sortLevel);
         }
 
         meshData.setVertexData(new VertexData(buffer, this.vertexType.getCustomVertexFormat()));

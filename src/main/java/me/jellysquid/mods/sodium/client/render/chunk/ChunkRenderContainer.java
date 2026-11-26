@@ -4,6 +4,7 @@ import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderBounds;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.texture.SpriteUtil;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
@@ -37,6 +38,10 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     private int id;
 
     private boolean rebuildableForTranslucents;
+    private TranslucencySortLevel translucencySortLevel = TranslucencySortLevel.NONE;
+
+    private boolean hasTranslucencySort;
+    private double lastTranslucencySortX, lastTranslucencySortY, lastTranslucencySortZ;
 
     public ChunkRenderContainer(ChunkRenderBackend<T> backend, SodiumWorldRenderer worldRenderer, int chunkX, int chunkY, int chunkZ, ChunkRenderColumn<T> column) {
         this.worldRenderer = worldRenderer;
@@ -128,8 +133,33 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
 
         this.worldRenderer.onChunkRenderUpdated(this.chunkX, this.chunkY, this.chunkZ, this.data, info);
         this.data = info;
+        this.translucencySortLevel = info.getTranslucencySortLevel();
+        this.rebuildableForTranslucents = this.translucencySortLevel == TranslucencySortLevel.DYNAMIC;
 
         this.tickable = !info.getAnimatedSprites().isEmpty();
+    }
+
+    public TranslucencySortLevel getTranslucencySortLevel() {
+        return this.translucencySortLevel;
+    }
+
+    public boolean needsTranslucencySort(double x, double y, double z, double thresholdSq) {
+        if (!this.hasTranslucencySort) {
+            return true;
+        }
+
+        double dx = x - this.lastTranslucencySortX;
+        double dy = y - this.lastTranslucencySortY;
+        double dz = z - this.lastTranslucencySortZ;
+
+        return (dx * dx) + (dy * dy) + (dz * dz) > thresholdSq;
+    }
+
+    public void markTranslucencySort(double x, double y, double z) {
+        this.hasTranslucencySort = true;
+        this.lastTranslucencySortX = x;
+        this.lastTranslucencySortY = y;
+        this.lastTranslucencySortZ = z;
     }
 
     /**

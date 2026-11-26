@@ -23,6 +23,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.ChunkCameraContext;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderContainer;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkAttributeBindings;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkMeshAttribute;
@@ -148,7 +149,8 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                         GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.remaining());
 
                         MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
-                        boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting;
+                        boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting
+                                && meshData.getTranslucencySortLevel() == TranslucencySortLevel.DYNAMIC;
 
                         if (retainCopy) {
                             upload.buffer.position(0);

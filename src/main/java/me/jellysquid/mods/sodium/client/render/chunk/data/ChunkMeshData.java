@@ -12,6 +12,15 @@ public class ChunkMeshData {
 
     private final EnumMap<ModelQuadFacing, BufferSlice> parts = new EnumMap<>(ModelQuadFacing.class);
     private VertexData vertexData;
+    private TranslucencySortLevel translucencySortLevel = TranslucencySortLevel.NONE;
+
+    public TranslucencySortLevel getTranslucencySortLevel() {
+        return this.translucencySortLevel;
+    }
+
+    public void setTranslucencySortLevel(TranslucencySortLevel translucencySortLevel) {
+        this.translucencySortLevel = translucencySortLevel;
+    }
 
     public void setVertexData(VertexData vertexData) {
         this.vertexData = vertexData;

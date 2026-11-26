@@ -36,6 +36,11 @@ public class ChunkRenderData {
     private boolean isEmpty;
     private int meshByteSize;
     private int facesWithData;
+    private TranslucencySortLevel translucencySortLevel = TranslucencySortLevel.NONE;
+
+    public TranslucencySortLevel getTranslucencySortLevel() {
+        return this.translucencySortLevel;
+    }
 
     /**
      * @return True if the chunk has no renderables, otherwise false
@@ -101,6 +106,7 @@ public class ChunkRenderData {
         data.bounds = this.bounds;
         data.animatedSprites = new ObjectArrayList<>(this.animatedSprites);
         data.meshes.putAll(replacements);
+        data.translucencySortLevel = this.translucencySortLevel;
 
         int facesWithData = 0;
         int size = 0;
@@ -131,6 +137,7 @@ public class ChunkRenderData {
 
         private SetVisibility occlusionData;
         private ChunkRenderBounds bounds = ChunkRenderBounds.ALWAYS_FALSE;
+        private TranslucencySortLevel translucencySortLevel = TranslucencySortLevel.NONE;
 
         public Builder() {
             for (BlockRenderPass pass : BlockRenderPass.VALUES) {
@@ -144,6 +151,10 @@ public class ChunkRenderData {
 
         public void setOcclusionData(SetVisibility data) {
             this.occlusionData = data;
+        }
+
+        public void setTranslucencySortLevel(TranslucencySortLevel translucencySortLevel) {
+            this.translucencySortLevel = translucencySortLevel;
         }
 
         /**
@@ -183,6 +194,7 @@ public class ChunkRenderData {
             data.meshes = this.meshes;
             data.bounds = this.bounds;
             data.animatedSprites = new ObjectArrayList<>(this.animatedSprites);
+            data.translucencySortLevel = this.translucencySortLevel;
 
             int facesWithData = 0;
             int size = 0;

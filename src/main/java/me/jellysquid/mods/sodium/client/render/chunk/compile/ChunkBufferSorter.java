@@ -3,7 +3,11 @@ package me.jellysquid.mods.sodium.client.render.chunk.compile;
 import com.google.common.primitives.Floats;
 import it.unimi.dsi.fastutil.ints.AbstractIntComparator;
 import it.unimi.dsi.fastutil.ints.IntArrays;
+import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
+import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
+import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.format.hfp.HFPModelVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.format.sfp.SFPModelVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.format.xhfp.XHFPModelVertexType;
@@ -13,6 +17,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 import java.util.BitSet;
+import java.util.Map;
 
 public class ChunkBufferSorter {
     private static final ThreadLocal<SortScratch> SCRATCH = new ThreadLocal<SortScratch>() {
@@ -21,6 +26,135 @@ public class ChunkBufferSorter {
             return new SortScratch();
         }
     };
+
+    private static final float[][] FACE_NORMALS = {
+            {0.0F, 1.0F, 0.0F},   // UP
+            {0.0F, -1.0F, 0.0F},  // DOWN
+            {1.0F, 0.0F, 0.0F},   // EAST
+            {-1.0F, 0.0F, 0.0F},  // WEST
+            {0.0F, 0.0F, 1.0F},   // SOUTH
+            {0.0F, 0.0F, -1.0F},  // NORTH
+            {0.0F, 0.0F, 0.0F}    // UNASSIGNED
+    };
+
+    /**
+     * Classifies a translucent mesh before sorting. The mesh is split into facing
+     * slices by the mesher, so the facing normal is available without recomputing
+     * cross products. A section with quads on one plane needs no order at all; a
+     * section whose quads are all parallel has one static order; anything else is
+     * dynamic and must be re-sorted as the camera moves.
+     */
+    public static TranslucencySortLevel classify(ChunkVertexType vertexType, ByteBuffer buffer, ChunkMeshData meshData) {
+        boolean isCompact;
+
+        if (vertexType.getClass() == HFPModelVertexType.class ||
+                vertexType.getClass() == XHFPModelVertexType.class) {
+            isCompact = true;
+        } else if (vertexType.getClass() == SFPModelVertexType.class) {
+            isCompact = false;
+        } else {
+            // Unknown format: keep the old dynamic path; sortStandardFormat also
+            // refuses to touch it, so the result matches the previous behaviour.
+            return TranslucencySortLevel.DYNAMIC;
+        }
+
+        int quadStride = vertexType.getBufferVertexFormat().getStride();
+        float refX = 0.0F, refY = 0.0F, refZ = 0.0F;
+        boolean hasRef = false;
+        float min = Float.POSITIVE_INFINITY;
+        float max = Float.NEGATIVE_INFINITY;
+        int quadCount = 0;
+
+        for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
+            ModelQuadFacing facing = entry.getKey();
+
+            if (facing == ModelQuadFacing.UNASSIGNED) {
+                return TranslucencySortLevel.DYNAMIC;
+            }
+
+            float[] normal = FACE_NORMALS[facing.ordinal()];
+
+            if (!hasRef) {
+                refX = normal[0];
+                refY = normal[1];
+                refZ = normal[2];
+                hasRef = true;
+            } else if (Math.abs((refX * normal[0]) + (refY * normal[1]) + (refZ * normal[2])) < 0.999F) {
+                return TranslucencySortLevel.DYNAMIC;
+            }
+
+            BufferSlice slice = entry.getValue();
+            int sliceQuads = slice.len / quadStride / 4;
+
+            if (sliceQuads <= 0) {
+                continue;
+            }
+
+            if (isCompact) {
+                ShortBuffer shortBuffer = buffer.asShortBuffer();
+                int vertexSizeShort = quadStride / 2;
+                int base = slice.start / 2;
+
+                for (int quadIdx = 0; quadIdx < sliceQuads; quadIdx++) {
+                    int quad = base + (quadIdx * quadStride * 2);
+                    float cx = 0.0F, cy = 0.0F, cz = 0.0F;
+
+                    for (int vertex = 0; vertex < 4; vertex++) {
+                        int offset = quad + (vertex * vertexSizeShort);
+                        cx += normalizeShort(shortBuffer.get(offset));
+                        cy += normalizeShort(shortBuffer.get(offset + 1));
+                        cz += normalizeShort(shortBuffer.get(offset + 2));
+                    }
+
+                    float plane = (refX * cx + refY * cy + refZ * cz) * 0.25F;
+
+                    if (plane < min) {
+                        min = plane;
+                    }
+
+                    if (plane > max) {
+                        max = plane;
+                    }
+
+                    quadCount++;
+                }
+            } else {
+                FloatBuffer floatBuffer = buffer.asFloatBuffer();
+                int vertexSizeFloat = quadStride / 4;
+                int base = slice.start / 4;
+
+                for (int quadIdx = 0; quadIdx < sliceQuads; quadIdx++) {
+                    int quad = base + (quadIdx * quadStride);
+                    float cx = 0.0F, cy = 0.0F, cz = 0.0F;
+
+                    for (int vertex = 0; vertex < 4; vertex++) {
+                        int offset = quad + (vertex * vertexSizeFloat);
+                        cx += floatBuffer.get(offset);
+                        cy += floatBuffer.get(offset + 1);
+                        cz += floatBuffer.get(offset + 2);
+                    }
+
+                    float plane = (refX * cx + refY * cy + refZ * cz) * 0.25F;
+
+                    if (plane < min) {
+                        min = plane;
+                    }
+
+                    if (plane > max) {
+                        max = plane;
+                    }
+
+                    quadCount++;
+                }
+            }
+        }
+
+        if (!hasRef || quadCount <= 1) {
+            return TranslucencySortLevel.NONE;
+        }
+
+        return (max - min) < 0.01F ? TranslucencySortLevel.NONE : TranslucencySortLevel.STATIC;
+    }
 
     public static void sortStandardFormat(ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float x, float y, float z) {
         boolean isCompact;

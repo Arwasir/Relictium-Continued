@@ -179,8 +179,9 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
 
             if (mesh != null) {
                 renderData.setMesh(pass, mesh);
-                if(this.translucencySorting && pass.isTranslucent())
-                    render.setRebuildForTranslucents(true);
+                if(this.translucencySorting && pass.isTranslucent()) {
+                    renderData.setTranslucencySortLevel(mesh.getTranslucencySortLevel());
+                }
             }
         }
 

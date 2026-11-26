@@ -101,14 +101,14 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private float cameraX, cameraY, cameraZ;
     private boolean dirty;
 
-    private final boolean translucencySorting;
-
     private int visibleChunkCount;
 
     private boolean useFogCulling;
     private double fogRenderCutoff;
 
+    private final boolean translucencySorting;
     private final int translucencyBlockRenderDistance;
+    private final double translucencySortThresholdSq;
     
     private boolean alwaysDeferChunkUpdates;
 
@@ -129,6 +129,14 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.culler = new ChunkGraphCuller(world, renderDistance);
         this.translucencySorting = Relictium.options().advanced.translucencySorting;
         this.translucencyBlockRenderDistance = Math.min(9216, (renderDistance << 4) * (renderDistance << 4));
+
+        float sortThreshold = Relictium.options().advanced.translucencySortThreshold;
+
+        if (!(sortThreshold >= 1.0F)) {
+            sortThreshold = 1.0F;
+        }
+
+        this.translucencySortThresholdSq = (double) sortThreshold * sortThreshold;
 
         this.useBlockFaceCulling = Relictium.options().advanced.useBlockFaceCulling;
     }
@@ -168,24 +176,6 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     private void iterateChunks(FrustumExtended frustum, int frame, boolean spectator) {
-        // Schedule new translucency sorting tasks if the camera has moved
-        if(this.translucencySorting) {
-            this.checkTranslucencyCameraMoved();
-            if(this.hasCameraMovedTranslucent) {
-                for(Object o : this.renders.getElements()) {
-                    if(o == null)
-                        continue;
-                    ChunkRenderContainer<T> render = (ChunkRenderContainer<T>)o;
-                    if(render.getData().isEmpty())
-                        continue;
-                    if(!render.needsRebuild() && render.canRebuild() && render.shouldRebuildForTranslucents() && render.getSquaredDistance(cameraX, cameraY, cameraZ) < translucencyBlockRenderDistance) {
-                        // put it at the end of the queue, after any "real" rebuild tasks
-                        render.scheduleSort(false);
-                    }
-                }
-            }
-        }
-
         long searchStart = FrameProfiler.begin();
         IntList list = this.culler.computeVisible(new Vec3d(cameraX, cameraY, cameraZ), frustum, frame, spectator);
         FrameProfiler.add(FrameProfiler.CULL_SEARCH, searchStart);
@@ -203,31 +193,23 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         FrameProfiler.add(FrameProfiler.CULL_ADD, addStart);
     }
 
-    private float lastCameraTranslucentX, lastCameraTranslucentY, lastCameraTranslucentZ;
-    private boolean hasCameraMovedTranslucent;
-
-    private void checkTranslucencyCameraMoved() {
-        float dx = (cameraX - lastCameraTranslucentX);
-        float dy = (cameraY - lastCameraTranslucentY);
-        float dz = (cameraZ - lastCameraTranslucentZ);
-        if((dx * dx + dy * dy + dz * dz) > 1.0) {
-            lastCameraTranslucentX = cameraX;
-            lastCameraTranslucentY = cameraY;
-            lastCameraTranslucentZ = cameraZ;
-            hasCameraMovedTranslucent = true;
-        } else
-            hasCameraMovedTranslucent = false;
-    }
-
     private void addChunk(ChunkRenderContainer<T> render) {
         if (render.needsRebuild() && render.canRebuild()) {
+            render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
+
             if (!this.alwaysDeferChunkUpdates && render.needsImportantRebuild()) {
                 this.importantRebuildQueue.enqueue(render);
             } else {
                 this.rebuildQueue.enqueue(render);
             }
-        } else if (render.canRebuild() && !render.getData().isEmpty() && render.needsSort() && !render.isSortQueued()) {
+        } else if (render.canRebuild() && !render.getData().isEmpty()
+                && render.shouldRebuildForTranslucents()
+                && !render.isSortQueued()
+                && render.getSquaredDistance(this.cameraX, this.cameraY, this.cameraZ) < this.translucencyBlockRenderDistance
+                && render.needsTranslucencySort(this.cameraX, this.cameraY, this.cameraZ, this.translucencySortThresholdSq)
+                && render.scheduleSort(false)) {
             render.setSortQueued(true);
+            render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
             this.sortQueue.enqueue(render);
         }
 
@@ -706,6 +688,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             //
             // TODO: Avoid rebuilding chunks that aren't visible to the player
             if (render.scheduleRebuild(important) && render.canRebuild()) {
+                render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
+
                 (render.needsImportantRebuild() ? this.importantRebuildQueue : this.rebuildQueue)
                         .enqueue(render);
             }

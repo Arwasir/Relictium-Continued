@@ -13,6 +13,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.ChunkCameraContext;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderContainer;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderListIterator;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
@@ -51,7 +52,8 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
                     state.upload(commandList, mesh);
                     // The CPU copy is only needed by the translucency sort task. When sorting is
                     // disabled it is pure retained memory (and keeps direct buffers out of the pool).
-                    boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting;
+                    boolean retainCopy = pass.isTranslucent() && Relictium.options().advanced.translucencySorting
+                            && mesh.getTranslucencySortLevel() == TranslucencySortLevel.DYNAMIC;
 
                     if (!retainCopy) {
                         ByteBuffer retained = state.getTranslucencyData();

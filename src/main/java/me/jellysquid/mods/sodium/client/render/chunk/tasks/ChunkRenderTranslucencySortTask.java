@@ -11,6 +11,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
+import me.jellysquid.mods.sodium.client.render.chunk.data.TranslucencySortLevel;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.pipeline.context.ChunkRenderCacheLocal;
 import me.jellysquid.mods.sodium.client.util.task.CancellationSource;
@@ -64,6 +65,9 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
                 ChunkMeshData translucentMesh = data.getMesh(pass);
                 if(translucentMesh == null)
                     continue;
+                if (translucentMesh.getTranslucencySortLevel() != TranslucencySortLevel.DYNAMIC) {
+                    continue;
+                }
 
                 // Make a snapshot of the translucency data to sort
                 int length;
@@ -87,6 +91,7 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
                 for(Map.Entry<ModelQuadFacing, BufferSlice> entry : translucentMesh.getSlices()) {
                     newMesh.setModelSlice(entry.getKey(), entry.getValue());
                 }
+                newMesh.setTranslucencySortLevel(TranslucencySortLevel.DYNAMIC);
                 replacementMeshes.put(pass, newMesh);
             }
         } else {
