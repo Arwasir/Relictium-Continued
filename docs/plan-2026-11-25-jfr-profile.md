@@ -357,15 +357,26 @@ GPU-driven/meshlets/Nvidium.
   oculus.properties` / `[CHAT] Shaders disabled!`, with no re-enable after.
   From then on `[TERRAIN FEED]` is `override=null`, `HFPModelVertexType`,
   `extended=false`.
-- **The shadow pass continues after the disable**: `[SHADOW] be=18` from
-  21:48:45 to 21:54:02. This contradicts
-  `FixedFunctionWorldRenderingPipeline.renderShadows` (stub): the runtime
-  toggle-off leaves the Deferred world pipeline/shadow renderer active.
+- **`[SHADOW] be=18` is a stale instrument, not a running shadow pass.**
+  The line prints `ShadowRenderer.visibleBlockEntities.size()`
+  (`MixinLevelRenderer:279-281`), a static candidate list filled by
+  `MixinSodiumWorldRenderer:97`. At 21:48:44 the log shows
+  `Destroying pipeline` -> `Creating pipeline`; the recreated
+  `FixedFunctionWorldRenderingPipeline.renderShadows` is a stub
+  (`FixedFunctionWorldRenderingPipeline:41-43`), so the list stays frozen at
+  its last Deferred value. The actual rendered count is
+  `ShadowRenderer.renderedShadowBlockEntities` (`ShadowRenderer:116,1229`),
+  exposed only through F3 (`:1511-1512`). `[SHADOW]` must not be used to
+  claim block entities were drawn or that the shadow pass ran. `[SHADOW]` is
+  equally not evidence for `shadowBlockEntities` being ignored: the gate is
+  at `ShadowRenderer:1417-1418` and the pack sets it false.
   `[CHUNKGRAPH]` shadow visible=910 / main visible=2017. Parser warnings:
   `BIOME_NETHER_WASTES` etc. and `block.10516`.
 - Before the disable, three `[TERRAIN FB] ... viewport=0,0,2048,2048
   gbufSize=2560x1372 ... err=1282` lines at 21:48:35; no GL error after the
-  disable.
+  disable. The probe reads `err` at `DeferredWorldRenderingPipeline:2090`
+  before its own readbacks, so this is a transition-time GL error, not a
+  steady-state one.
 - `[FRAME]`: 4.10-4.80 ms; render 0.92-1.12, draw setup 0.72-0.87, present
   0.35-0.44, other 2.71-3.07.
 - `[FRAME] build`: `directPool=2040buf/191.32MiB` **constant** over the run
@@ -380,12 +391,36 @@ GPU-driven/meshlets/Nvidium.
 - Comparison (same table as above): no Oculus 2.11 ms; Oculus shaders off
   6.40 ms; Oculus shaders on with XHFP override 12.55 ms; this run 4.33-4.80 ms
   **without the shader terrain override**, so it is not a full shader-terrain
-  measurement. The remaining gap vs no Oculus is `other` (shadow pass,
-  composite/per-pass) + present; the chunk path is unchanged.
+  measurement. The remaining gap vs no Oculus is `other` + present; the shadow
+  pass is not part of it after 21:48:44 (stub pipeline). `[SHADOW-ENTITY-CTX]`
+  still runs every frame in the fixed-function path (`MixinLevelRenderer:207-265`)
+  and is the next candidate for the `other` gap, not the chunk path.
 
-Next diagnostics: why `override=null` (pack terrain program selection/compile),
-honor `shadowBlockEntities` (`be=18`), and measure the shadow/composite spans
-inside Oculus.
+Next diagnostics: fix the `[SHADOW]` probe to print the actual
+`renderedShadowBlockEntities` and the pipeline class; reset the static
+`visibleBlockEntities` on pipeline teardown; then re-measure fixed-function
+Oculus against no Oculus with the corrected instrument. The shadow/composite
+spans remain unmeasured.
+
+## Run 2026-11-26 22:16 (no Oculus, classification build) - `verified 2026-11-26` from log
+
+- Deployed jar was still the classification build, 1 341 673 B (21:37). The
+  Oculus jar was absent; FML warned `This world was saved with mod oculus which
+  appears to be missing`. `relictium-options.json` has
+  `translucency_sorting=true`, `translucency_sort_threshold=4.0`, and no
+  `translucency_static_classification` key, so the classification build ran with
+  its default `true`.
+- `[FRAME]` at rest 2.74-3.00 ms; during movement 6.40-7.65 ms. `[QUEUE]`
+  max_sort=7; at rest 0. `directPool` 191.32 -> 218.00 MiB during load, then
+  flat.
+- The glass chamber is still wrong **without Oculus**. This is the same
+  classification/threshold defect: `STATIC`/`NONE` sections are not re-sorted
+  under 4 blocks, so their order is stale. Oculus is not involved.
+- Hotfix 1 341 899 B was deployed at 22:20 with backup
+  `.bak-20261126-2220`; the running client (PID 9484) still has the old jar
+  loaded. Restart required before judging the fix. The hotfix forces all
+  translucent sections to `DYNAMIC` and the threshold to 1 block when
+  `translucency_static_classification=false`.
 
 ## Hotfix 2026-11-26 - classification opt-in
 
