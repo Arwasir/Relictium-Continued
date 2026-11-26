@@ -386,3 +386,18 @@ GPU-driven/meshlets/Nvidium.
 Next diagnostics: why `override=null` (pack terrain program selection/compile),
 honor `shadowBlockEntities` (`be=18`), and measure the shadow/composite spans
 inside Oculus.
+
+## Hotfix 2026-11-26 - classification opt-in
+
+- The shader-on run at 21:59 (the pack was BSL v10.1.8 at that point, not
+  Complementary) had `[TERRAIN FEED] pass=TRANSLUCENT override=IrisChunkProgram
+  XHFP extended=true`, `[QUEUE] max_sort=94`, and no GL errors after 21:54. The
+  user reports the glass chamber as a flat blue overlay.
+- `translucency_static_classification` is now **false** by default: all
+  translucent sections are `DYNAMIC` again, and the movement threshold is
+  forced to 1 block when the classification is off. The modern
+  NONE/STATIC split remains opt-in for testing, not the default.
+- Status: `compiled only`; deploy pending the running client. Test the same
+  glass chamber with Complementary and BSL. If BSL alone is wrong, the next
+  suspect is the material ID map: plain `glass` is absent from the pack's
+  `block.properties`, and `[MATID]` currently logs only water (blockId=32000).
