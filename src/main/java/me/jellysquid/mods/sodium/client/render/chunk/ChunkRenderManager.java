@@ -132,15 +132,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         float sortThreshold = Relictium.options().advanced.translucencySortThreshold;
 
-        if (!Relictium.options().advanced.translucencyStaticClassification) {
-            // The classification is opt-in until the static/none order is verified
-            // with shaders; restore the old 1-block movement threshold for safety.
-            sortThreshold = 1.0F;
-        }
-
-        if (!(sortThreshold >= 1.0F)) {
-            sortThreshold = 1.0F;
-        }
+        // STATIC sections are sorted once at build time and never enter this queue.
+        // DYNAMIC sections still need a fresh order as the camera moves; keep their
+        // movement threshold at 1 block so a user setting of 4 blocks cannot leave a
+        // dynamic section visually stale. The option remains for diagnostics, but the
+        // correctness path is 1 block.
+        sortThreshold = 1.0F;
 
         this.translucencySortThresholdSq = (double) sortThreshold * sortThreshold;
 

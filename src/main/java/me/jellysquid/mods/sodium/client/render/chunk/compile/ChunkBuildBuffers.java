@@ -130,7 +130,16 @@ public class ChunkBuildBuffers {
                 sortLevel = ChunkBufferSorter.classify(vertexType, buffer, meshData);
             }
 
-            if (sortLevel != TranslucencySortLevel.NONE) {
+            if (sortLevel == TranslucencySortLevel.STATIC) {
+                // STATIC is sorted once with the canonical normal-relative camera. It must
+                // not fall back to the dynamic path, which would require a retained copy and
+                // a runtime sort on every camera move. If the classifier and the sorter
+                // disagree about parallelism, use the dynamic path for safety.
+                if (!ChunkBufferSorter.sortStaticFormat(vertexType, buffer, bufferLen, meshData)) {
+                    sortLevel = TranslucencySortLevel.DYNAMIC;
+                    ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
+                }
+            } else if (sortLevel == TranslucencySortLevel.DYNAMIC) {
                 ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
             }
 
