@@ -145,6 +145,24 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
   `.bak-20261126-2220`; клиент PID 9484 всё ещё держит старый jar. До
   перезапуска вывод о фиксе — `unverified`.
 
+### 2.1.2. Прогон 22:29 с hotfix (без Oculus) - `verified 2026-11-26`
+
+- PID 11072, `relictium-1.2.0.jar` 1 341 899 B (SHA-256 `56B567E5...`),
+  Oculus отсутствует. Пользователь подтвердил: стекло корректно, FPS заметно
+  лучше.
+- `[FRAME]`: 2.30–2.98 ms в покое; render 0.49–0.74, draw setup 0.32–0.52,
+  present 0.26–0.37, `other=1.46–1.71`. HUD 230 fps в движении; всплески на
+  графике — старт/present, не steady state.
+- `[QUEUE]`: max_sort=24 (classification build давал 7), в покое 0;
+  max_rebuild=12431 на загрузке. Сортировка идёт только при движении.
+- `[FRAME] build`: `directPool=5579buf/317.25MiB` const. Рост с 221 MiB —
+  ожидаемая retained-копия для всех `DYNAMIC`; утечки нет (`direct=+0.00`).
+- Ошибок `ERROR`/`Exception`/`MixinApplyError`/GL нет. Отдельные `[HITCH]`
+  (pass=22.55/gl=21.65, present=40.04, update=27.24) — старт/present/GC,
+  не очередь сортировки.
+- Для Oculus это новый baseline: сортировка Relictium проверена без Oculus;
+  следующий срез — plane-crossing триггеры, затем index-buffer (R-10).
+
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 
 - `[TERRAIN FEED]` до 21:48:44:

@@ -429,6 +429,29 @@ spans remain unmeasured.
   2.3->4.5 GiB, so GC is the leading hypothesis, not proven; `[QUEUE]`
   max_sort=7 and 0 at rest. The hotfix is not loaded in this run.
 
+## Verification 2026-11-26 22:29 (hotfix, no Oculus) - `verified 2026-11-26`
+
+- Run started 22:28:54, PID 11072, `relictium-1.2.0.jar` 1 341 899 B
+  (SHA-256 `56B567E5...`). Oculus absent. The user reports glass is correct
+  and FPS is much better.
+- `[FRAME]`: 2.30-2.98 ms at rest (`render=0.49-0.74`, `draw setup=0.32-0.52`,
+  `present=0.26-0.37`, `other=1.46-1.71`). HUD 230 fps during motion; the
+  frame graph has startup/present spikes, not steady-state.
+- `[QUEUE]`: max_sort=24 (was 7 on the classification build), 0 at rest;
+  max_rebuild=12431 at load. This proves all-`DYNAMIC` sorting is active and
+  only runs on movement.
+- `[FRAME] build`: `directPool=5579buf/317.25MiB` constant. The expected
+  increase from 221 MiB is the retained CPU copy for every `DYNAMIC`
+  translucent section; it is not a leak (`direct=+0.00` at rest).
+- Hitches: 22:29:54-22:31:56 include `pass=22.55/gl=21.65`,
+  `present=40.04`, `update=27.24`; these are startup/present/GC, not the
+  per-frame sort queue (which is 0 at rest). No `ERROR`, `Exception`,
+  `MixinApplyError` or GL errors.
+- Status: `verified 2026-11-26` for the hotfix (glass order + sort activity +
+  no errors). Remaining performance work: plane-crossing triggers for `DYNAMIC`
+  to avoid sorting every translucent section on movement, then index-buffer
+  sorting with Oculus (R-10).
+
 ## Hotfix 2026-11-26 - classification opt-in
 
 - The shader-on run at 21:59 (the pack was BSL v10.1.8 at that point, not
