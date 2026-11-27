@@ -1,0 +1,280 @@
+# План исправлений: motion stalls после static sort (2026-11-27)
+
+Статус: **план; код не менялся**. Основание — прогоны 2026-11-27,
+`motion-20261127.jfr` / `motion-20261127-b.jfr`, `latest.log` и heap
+histogram. Relictium: `opencode_branch`, static sort `bdab592` проверен.
+
+Статус-слова: `implemented` · `partially implemented` · `parsed only` ·
+`compiled only` · `unverified` · `verified <дата>` · `DEAD <что опровергнуто>`.
+
+---
+
+## 0. Резюме
+
+Static sort работает и не является причиной движения:
+
+- `directPool` упал с 314.53 до **143.59 MiB**;
+- стекло корректно, `[QUEUE] sort=0` в покое;
+- `sortMax=24` только в load-бурсте, не в устойчивом движении.
+
+Осталось три разных источника столбов:
+
+| Источник | Доказательство | Статус |
+| --- | --- | --- |
+| GC/allocation churn | JFR: паузы 8.716/17.382/22.015 ms; heap 5.4–5.5 GB → 1.3–1.5 GB; live ~1.3 GB, ~4 GB garbage | `verified 2026-11-27` |
+| `update/cull` | `[HITCH] 20:58:22 update=33.11 (cull=30.36)`, `21:25:24 update=26.56 (cull=26.43)` | `verified 2026-11-27` (спайк), причина `parsed only` |
+| `present` | `21:25:18 present=18.23`, `21:00:07 present=45.83`; GC рядом нет | `unverified`; вероятно GPU/драйвер, не доказано |
+| `DYNAMIC` sorts | `sortMax=24` только при загрузке; static sort проверен | `verified`; низкий приоритет |
+
+Цель: убрать 17–22 ms GC-паузы и 26–33 ms cull-спайки, затем отдельно
+разобраться с `present`. Не обещать «440 fps при движении» до измерения GPU.
+
+---
+
+## 1. Что уже доказано
+
+### 1.1. JFR GC
+
+Вторая запись (`motion-20261127-b.jfr`, 21:23:04–21:26:04):
+
+| GC pause | Heap before → after | Совпадение |
+| --- | --- | --- |
+| `21:24:20` 8.716 ms | 5.4 → 1.3 GB | — |
+| `21:24:48` 17.382 ms | 5.4 → 1.4 GB | `[HITCH] 21:24:48 pass=19.17 (draw setup=18.73)` |
+| `21:25:25` 22.015 ms | 5.5 → 1.5 GB | — |
+
+`GC.class_histogram` после GC: live ~1.3 GB. Top classes:
+
+- `byte[]` 246.7 MB (115k);
+- `long[]` 99.5 MB (90k);
+- `Object[]` 48.7 MB;
+- `HashMap$Node`/`HashMap`/`HashMap$Node[]` ~64 MB;
+- Guava `ImmutableMapEntry`/maps ~15 MB;
+- `ChunkRenderContainer` 5.9 MB, `ChunkGraphNode` 4.9 MB,
+  `MultidrawGraphicsState[]` 2.2 MB, `BufferSlice` 2.7 MB.
+
+Вывод: **4 GB — garbage**, не утечка; live set 1.3 GB. Нужно снижать
+аллокации/retention, а не поднимать heap флагами.
+
+### 1.2. Cull
+
+Спайки `update/cull=26–33 ms` есть в логе, но их разбивка в `[HITCH]`
+не печатается. В `[FRAME]` нормальный `cull` — 0.0–1.9 ms
+(`prepare/search/add`). Кандидаты в `ChunkGraphCuller`:
+
+- `computeVisible` / `initSearch` (`:48–93,102–158`): BFS и fallback,
+  когда корневой узел не найден;
+- fallback создаёт `new ArrayList<>()`, `BlockPos` и сортирует
+  `bestNodes` (`:135–155`);
+- `ChunkRenderManager.addChunk`/`addChunkToRenderLists` (`:199–226`)
+  обходит все видимые секции;
+- `ChunkBuilder`/`ChunkGraphNode` — 67k узлов, но live память небольшая.
+
+### 1.3. Present
+
+`present=18.23` (21:25:18) и `present=45.83` (21:00:07) **не совпали с GC**.
+CPU-спаны `render`/`gl` при этом маленькие; похоже на ожидание GPU/драйвера,
+но это `unverified`. Не чинить в Relictium, пока не доказано.
+
+### 1.4. Что не трогать
+
+- Static sort (`bdab592`): проверен, стекло корректно.
+- Oculus seam: `begin(BlockRenderPass)`, `setupDrawBatches`,
+  `addIndirectDrawCall(IIII)`, `createRegionTessellation`, атрибуты 0–9,
+  `u_TextureScale`, XHFP stride 44, zero `bindTexture`, shadow-list swap.
+- `ChunkRenderRebuildTask.performBuild`: **Oculus relies on the LVT of this
+  method** (`ChunkRenderRebuildTask.java:73`). Не добавлять/не удалять
+  локальные переменные и не менять порядок locals без проверки
+  `MixinChunkRenderRebuildTask` (`require=1`).
+- Не менять JVM `-Xmx`/GC-флаги в рамках этого плана.
+
+---
+
+## 2. Гипотезы и kill conditions
+
+### H1. GC-паузы — от короткоживущих объектов chunk build
+
+Кандидаты: `ChunkRenderData.Builder`, `VisGraph`, `ChunkRenderBounds.Builder`,
+`BlockPos.MutableBlockPos`, `ChunkMeshData`/`ChunkMeshData.EMPTY`,
+`ChunkBuildResult`, `ChunkRenderData` и временные списки/карты в
+`ChunkRenderRebuildTask.performBuild` (`:74–76,88,193`), а также
+`ChunkRenderData.copyAndReplaceMesh` (`:100–129`).
+
+**Kill:** JFR allocation stacks показывают, что эти сайты не дают основной
+объём; тогда искать `BlockPos`/`AxisAlignedBB`/Forge-события и world data.
+**Confirm:** после удаления/переиспользования scratch число GC-пауз и
+`[FRAME] build` heap падают без визуальных изменений.
+
+### H2. Cull-спайк — fallback `ChunkGraphCuller.initSearch`
+
+**Kill:** `[CULL]`-разбивка показывает, что 30 ms уходит в `search`, а не в
+`add`, или fallback не срабатывает; тогда смотреть `addChunk`/render lists.
+**Confirm:** `search` с fallback исчезает/бюджетируется, cull <10 ms.
+
+### H3. `present` — GPU/driver
+
+**Kill:** GPU-таймер/Nsight показывает, что GPU не занят; тогда искать
+present/окно/драйвер.
+**Confirm:** `present`-спайк совпадает с GPU frame time или driver event.
+
+### H4. Dynamic sorts всё ещё дают вклад
+
+**Kill:** `[QUEUE] sort` не коррелирует с `[HITCH]`/`[FRAME] max`; тогда
+index-buffer/defer не нужен.
+**Confirm:** сортировки исчезают, спайки остаются — значит, не они.
+
+---
+
+## 3. Порядок работ
+
+### P0. Baseline и инструменты (без изменения поведения)
+
+1. Зафиксировать baseline: тот же мир/ракурс, Oculus off, shaders off,
+   static sort on. 60 с покоя + 60 с движения.
+2. Снять:
+   - `[FRAME] frames` (avg/max, render/setup/present/other);
+   - `[QUEUE]` (sort/rebuild max);
+   - `[FRAME] build` (heap/directPool);
+   - `[HITCH]` (frame/present/other/update/cull);
+   - `[DRAW COUNT]`.
+3. JFR:
+   ```powershell
+   & 'N:\Programs\Java_8_ZULU\bin\jcmd.exe' <pid> JFR.start name=motion settings=profile duration=180s filename=I:\MINECRAFT_MODS\Relictium\motion-<date>.jfr
+   & 'N:\Programs\Java_8_ZULU\bin\jfr.exe' print --events jdk.GCPhasePause,jdk.GCPhasePauseLevel1 --stack-depth 0 <file>
+   & 'N:\Programs\Java_8_ZULU\bin\jfr.exe' print --events jdk.ObjectAllocationInNewTLAB,jdk.ObjectAllocationOutsideTLAB --stack-depth 12 <file>
+   & 'N:\Programs\Java_8_ZULU\bin\jcmd.exe' <pid> GC.class_histogram
+   ```
+4. Добавить **только диагностику**: `[CULL]` для кадров с `cull > 5 ms`:
+   `prepare/search/add`, `visible`, `rootFound`, `fallback`, размер
+   `bestNodes`. Глобальный лимит 5 с, не на каждый кадр.
+5. Acceptance P0: baseline-таблица и JFR-файл; поведение не изменилось.
+
+### P1. GC/allocation churn (P0-priority, доказано)
+
+1. **P1.1** Собрать allocation stacks из JFR, сгруппировать по верхним
+   кадрам для `byte[]`, `long[]`, `Object[]`, `HashMap`/Guava.
+   Записать точные методы; не менять код до этого.
+2. **P1.2** Переиспользовать per-worker scratch там, где это безопасно:
+   - `ChunkBuilder.WorkerRunnable` уже держит `ChunkBuildBuffers` и
+     `ChunkRenderCacheLocal` (`ChunkBuilder.java:389–402`); добавить туда
+     scratch для `VisGraph`, `ChunkRenderBounds.Builder`,
+     `BlockPos.MutableBlockPos` **только если** `ChunkRenderData.build()`
+     не удерживает их после возврата.
+   - `ChunkRenderData.Builder.build()` (`:189–215`) сейчас отдаёт
+     `blockEntities` и `meshes` без копирования; переиспользование builder
+     без копирования запрещено. Либо копировать, либо не трогать.
+   - `ChunkRenderRebuildTask.performBuild` LVT не менять: Oculus
+     `MixinChunkRenderRebuildTask` с `require=1`. Scratch передавать через
+     поля worker/cache, а не через новые locals.
+3. **P1.3** Проверить `ChunkRenderData.copyAndReplaceMesh` (`:100–129`) и
+   `ChunkRenderTranslucencySortTask` (`:56–103`): на каждый DYNAMIC sort
+   создаются `ChunkRenderData`, `EnumMap`, `ObjectArrayList`,
+   `HashMap`, `ChunkMeshData`. Если JFR показывает их вклад — переиспользовать
+   или сделать lightweight result; не менять static path.
+4. **P1.4** Проверить `ChunkBuildBuffers.createMesh` (`:85–143`):
+   `new ChunkMeshData()` per pass; можно ли переиспользовать/пулить
+   `ChunkMeshData` после upload. Direct-буферы уже пулятся
+   `MeshBufferPool`; heap-часть — `ChunkMeshData`/карты.
+5. **P1.5** Измерить: JFR GC count/pauses, `[FRAME] build` heap,
+   `[HITCH] other/pass`. Acceptance: GC-паузы <10 ms в 60-секундном окне
+   или их число падает; heap live не растёт; стекло корректно; seam не тронут.
+6. **Риск:** `ChunkRenderData`/`ChunkMeshData` удерживаются до upload;
+   преждевременный reuse = пропавшие/битые чанки. Каждый reuse — с проверкой
+   жизненного цикла и `MixinApplyError`/визуальным тестом.
+
+### P2. Cull/update spikes (после P0-разбивки)
+
+1. По `[CULL]` определить, что даёт 26–33 ms: `search` (fallback/BFS) или
+   `add` (обход 3k видимых).
+2. `ChunkGraphCuller.initSearch`:
+   - fallback `new ArrayList<>()` + `BlockPos` + `sort` заменить на
+     переиспользуемый `IntArrayList`/массив и выбор ближайшего без
+     сортировки;
+   - не сканировать `renderDistance²`, если корневой узел найден;
+   - проверить, почему root node null: камера на границе загруженного
+     section; это не должно стоить 30 ms.
+3. `ChunkGraphCuller.computeVisible`/`ChunkGraphIterationQueue`:
+   проверить, что очередь/`IntArrayList` переиспользуются, нет `new` на
+   кадр; `visible.clear()` сохраняет capacity.
+4. `ChunkRenderManager.addChunk`/`addChunkToRenderLists`:
+   проверить, что обход 3k секций не сортирует списки и не создаёт
+   итераторы/лямбды на кадр; `translucencySorting` включает все faces —
+   не менять для static.
+5. Acceptance: `cull` <10 ms в 60-секундном движении; `[FRAME] update`
+   без 20+ ms; видимые чанки не пропадают; Oculus `MixinChunkRenderManager`
+   применяется (`reset`/`updateChunks`/`addChunk`).
+
+### P3. Present/GPU (только после P1/P2)
+
+1. `present=18/45 ms` не коррелирует с GC; не менять Relictium до
+   доказательства.
+2. Добавить/использовать GPU-таймер (Nsight, `GL_TIME_ELAPSED` вокруг
+   кадра) или Nsight API trace; сопоставить `present` с GPU frame time.
+3. Если GPU-bound: оптимизировать draw count/overdraw/visible chunks, не
+   сортировку. Если driver/window: зафиксировать как внешнее, не «чинить»
+   кодом Relictium.
+4. Acceptance: причина `present` доказана; решение не ломает seam.
+
+### P4. Dynamic sorts / index buffer (условно)
+
+- Только если после P1–P3 `[QUEUE] sort` коррелирует со спайками.
+- Index-buffer сортировка (R-10) требует согласования с Oculus; не начинать
+  без отдельного плана и проверки формата.
+- До этого static sort и текущий DYNAMIC-путь не менять.
+
+---
+
+## 4. Метрики и acceptance
+
+Один и тот же мир/ракурс, Oculus off, shaders off:
+
+| Метрика | Baseline 2026-11-27 | Цель |
+| --- | ---: | ---: |
+| GC pause max | 22.0 ms | <10 ms |
+| `[HITCH] other/pass` >20 ms | 8.7/17.4/22.0 ms | нет |
+| `cull` spike | 26–33 ms | <10 ms |
+| `[FRAME]` steady motion | 2.86–2.95 ms | ≤ rest + 0.2 ms |
+| `sortMax` | 24 (load only) | не хуже |
+| directPool | 143.59 MiB | не хуже |
+| glass | correct | correct |
+
+Для каждого среза: `clean compileJava`, `reobfJar`, backup, deploy exact
+`relictium-1.2.0.jar`, run, `log-probe`, JFR. Не деплоить `-dev`.
+
+---
+
+## 5. Rollback
+
+- Static sort не откатывать: `bdab592` проверен. Если новый срез ломает
+  стекло/чанки — откат только последнего среза, не static sort.
+- Хранить backup `<jar>.bak-yyyyMMdd-HHmm`; при ошибке Mixin/визуальной
+  регрессии вернуть предыдущий jar.
+- `ChunkRenderRebuildTask.performBuild` LVT: любое изменение — отдельный
+  прогон с Oculus и проверкой `MixinApplyError`/`@Shadow was not located`.
+
+---
+
+## 6. Карта файлов
+
+| Файл | Роль |
+| --- | --- |
+| `ChunkBuilder.java:389–402` | worker scratch, `ChunkBuildBuffers` |
+| `ChunkRenderRebuildTask.java:74–76,88,193` | per-task allocations; LVT Oculus |
+| `ChunkRenderData.java:100–129,189–215` | builder/copy; shared maps/lists |
+| `ChunkRenderTranslucencySortTask.java:56–103` | per-sort allocations |
+| `ChunkBuildBuffers.java:85–143` | `ChunkMeshData` per pass |
+| `ChunkGraphCuller.java:48–93,102–158` | BFS/fallback |
+| `ChunkRenderManager.java:147–226` | update/addChunk/render lists |
+| `ChunkBufferSorter.java` | static/dynamic sort (не менять static) |
+
+---
+
+## 7. Открытые вопросы
+
+1. Какой именно стек даёт `byte[]`/`long[]`/`Object[]` в JFR? Без этого P1.2
+   не начинать.
+2. Почему `present=18/45 ms` не совпадает с GC: GPU, драйвер, окно?
+3. Что даёт `cull=26–33 ms`: fallback root, BFS или addChunk?
+4. Нужен ли `ChunkRenderData.Builder` reuse, или достаточно убрать
+   `VisGraph`/`Bounds`/`BlockPos` scratch?
+5. Можно ли уменьшить live `byte[]`/`long[]` без изменения формата XHFP/Oculus?
