@@ -181,6 +181,13 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
   environment denies writing that config file; it must be changed manually to
   `true`/`1.0` and the client restarted. Do not use this run as static-sort
   evidence.
+- 2026-11-27 21:00 with the option true: static sort is verified. Glass is
+  correct; `directPool=2743buf/143.59 MiB`; `sort=0` at rest; `sortMax=24` only
+  during a load burst. Frames 2.26-2.36 ms rest / 2.86-2.95 ms motion. The
+  perceived x2 is a transient: `present=45.83`, `other=47.40/24.77`,
+  `update/cull=30-33`, `uploads=22.88` in `[HITCH]`; the sort queue is not the
+  bottleneck. Next: identify present/GC and cull spikes before touching
+  dynamic sort/index buffers.
 
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 

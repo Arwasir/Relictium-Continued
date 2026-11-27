@@ -495,6 +495,28 @@ spans remain unmeasured.
   `max_sort` to fall, `directPool` below 314 MiB, and the movement frame
   closer to rest.
 
+## Run 2026-11-27 21:00 (static sort active) - `verified 2026-11-27`
+
+- `relictium-options.json`: `translucency_static_classification=true`,
+  `translucency_sort_threshold=1.0`. Glass is correct; no Oculus.
+- Static sort works: `directPool` fell from 314.53 to **143.59 MiB**
+  (`2743buf`), and `[QUEUE]` is `sort=0` at rest. `sortMax=24` appears only
+  once, at 20:59:16, together with `rebuild=130` during a load burst; steady
+  motion has `sort=0`.
+- `[FRAME]`: 2.26-2.36 ms at rest; 2.86-2.95 ms in steady motion. The stable
+  delta is render 0.59->0.84 and draw setup 0.39->0.57, not the sort queue.
+  This is the legitimate cost of more visible chunks.
+- The perceived x2 is a **spike**, not the average: `[HITCH]` at 21:00:07
+  `present=45.83`, 20:59:49 `other=24.77`, 20:58:13 `other=47.40`,
+  20:58:22 `update=33.11 (cull=30.36)`, 20:59:35 `update=32.10 (cull=31.32)`,
+  20:58:14 `uploads=22.88`. `[FRAME] max` reaches 57.84/49.65/39.23 ms.
+  No errors.
+- Conclusion: sorting/rebuilds are no longer the motion bottleneck. Next
+  targets, in order: (1) identify the present/other spikes (GC vs driver) with
+  JFR or a GC log, without blind JVM tuning; (2) budget/optimize the
+  `update/cull` spikes during movement; (3) only then defer/index-buffer the
+  remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
+
 ## Hotfix 2026-11-26 - classification opt-in
 
 - The shader-on run at 21:59 (the pack was BSL v10.1.8 at that point, not
