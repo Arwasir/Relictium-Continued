@@ -42,6 +42,7 @@ public class ChunkGraphCuller implements ChunkCuller {
     // TEMPORARY diagnostics for [CULL]; no behavior change.
     private boolean lastSearchUsedFallback;
     private int lastFallbackCount;
+    private boolean lastSearchOcclusionCulling;
 
     public ChunkGraphCuller(World world, int renderDistance) {
         this.world = world;
@@ -54,6 +55,10 @@ public class ChunkGraphCuller implements ChunkCuller {
 
     public int getLastFallbackCount() {
         return this.lastFallbackCount;
+    }
+
+    public boolean usedOcclusionCullingInLastSearch() {
+        return this.lastSearchOcclusionCulling;
     }
 
     @Override
@@ -172,6 +177,8 @@ public class ChunkGraphCuller implements ChunkCuller {
                 this.visible.add(node);
             }
         }
+
+        this.lastSearchOcclusionCulling = this.useOcclusionCulling;
     }
 
     private void bfsEnqueue(ChunkGraphNode node, int inbound, int parentalData) {

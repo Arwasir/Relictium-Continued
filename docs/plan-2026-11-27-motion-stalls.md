@@ -181,6 +181,23 @@ fallback flag/count). Build SUCCESS; jar 1,344,402 B, deployed
 `.bak-20261127-2150`. Status `compiled only` until a movement run; the run must
 show `[CULL] total/prepare/search/add/visible/fallback` for cull >5 ms.
 
+**P0 result (22:24-22:34):** probe works. The large spikes are not fallback:
+
+- `22:27:56 search=9.80 add=1.82 visible=21042 fallback=false`;
+- `22:32:03 search=13.65 add=2.64 visible=20286 fallback=false`;
+- `22:33:09 search=1.17 add=14.09 visible=17606 fallback=false`.
+
+Fallback cases were 5-6 ms with 619-2316 nodes. So the next targets are:
+`search` over ~20k candidates and `add` over ~17k. The 22:34 33.33 ms frames
+with `render=0` are a menu/loading state, not gameplay.
+
+**P2 first fix 22:38:** `addChunk` now returns immediately for an empty section
+that does not need a rebuild (no draw, entity, or sort can come from it). The
+`[CULL]` line also logs `rendered` and `occlusion`. Build SUCCESS; jar
+1,344,517 B, deployed `.bak-20261127-2238`. Status `compiled only` until a run
+confirms `add` drops and `occlusion` is true; if `occlusion=false`, the search
+is traversing candidates without occlusion culling and must be addressed next.
+
 ### P1. GC/allocation churn (P0-priority, доказано)
 
 1. **P1.1** Собрать allocation stacks из JFR, сгруппировать по верхним

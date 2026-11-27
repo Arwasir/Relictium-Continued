@@ -231,19 +231,30 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         boolean fallback = false;
         int fallbackCount = 0;
+        boolean occlusion = false;
 
         if (this.culler instanceof ChunkGraphCuller) {
             ChunkGraphCuller graphCuller = (ChunkGraphCuller) this.culler;
             fallback = graphCuller.usedFallbackInLastSearch();
             fallbackCount = graphCuller.getLastFallbackCount();
+            occlusion = graphCuller.usedOcclusionCullingInLastSearch();
         }
 
-        Relictium.logger().info("[CULL] total={}ms prepare={}ms search={}ms add={}ms visible={} fallback={} fallbackCount={}",
+        Relictium.logger().info("[CULL] total={}ms prepare={}ms search={}ms add={}ms visible={} rendered={} occlusion={} fallback={} fallbackCount={}",
                 totalNanos / 1.0e6, this.cullPrepareNanos / 1.0e6, this.cullSearchNanos / 1.0e6,
-                this.cullAddNanos / 1.0e6, this.cullVisibleCount, fallback, fallbackCount);
+                this.cullAddNanos / 1.0e6, this.cullVisibleCount, this.visibleChunkCount,
+                occlusion, fallback, fallbackCount);
     }
 
     private void addChunk(ChunkRenderContainer<T> render) {
+        // Empty sections cannot contribute a draw or an entity, and they are not
+        // allowed to schedule a translucency sort. Skip them before the rebuild /
+        // fog / render-list work; a section that still needs a rebuild must pass
+        // through so it can be queued.
+        if (render.isEmpty() && !render.needsRebuild()) {
+            return;
+        }
+
         if (render.needsRebuild() && render.canRebuild()) {
             render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
 
