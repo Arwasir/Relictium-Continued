@@ -56,6 +56,25 @@ Static sort работает и не является причиной движ�
 Вывод: **4 GB — garbage**, не утечка; live set 1.3 GB. Нужно снижать
 аллокации/retention, а не поднимать heap флагами.
 
+**P1.1 result (2026-11-27):** allocation stacks do **not** show a Relictium
+chunk-build site as the main `byte[]` source. The samples are dominated by:
+
+- `byte[]` from `net.minecraft.world.chunk.storage.AnvilChunkLoader` /
+  `RegionFile` / `RegionFileCache` (chunk save/load, 4–8 kB buffers);
+- `byte[]` from `GL11.glGetString` called by the F3 debug HUD
+  (`GuiOverlayDebug`);
+- `Object[]` from `ForgeHooksClient.renderLitItem` / `RenderItem` (item
+  rendering);
+- `int[]`/`Matcher` from `TextFormatting` regex in entity name rendering.
+
+No `ChunkRenderRebuildTask`/`ChunkBuildBuffers`/`VisGraph` frame appeared in
+the sampled stacks. `DEAD (as the main GC source): ChunkRenderRebuildTask
+scratch allocation`. Do not implement speculative builder/VisGraph reuse from
+this evidence; it would add risk without a measured win. The 4 GB garbage is
+mostly world/IO/vanilla/Forge + the integrated server, not Relictium chunk
+build. Relictium-side retention remains the live 143.59 MiB direct pool and
+its normal chunk data; do not tune JVM flags.
+
 ### 1.2. Cull
 
 Спайки `update/cull=26–33 ms` есть в логе, но их разбивка в `[HITCH]`
@@ -149,38 +168,33 @@ index-buffer/defer не нужен.
    `bestNodes`. Глобальный лимит 5 с, не на каждый кадр.
 5. Acceptance P0: baseline-таблица и JFR-файл; поведение не изменилось.
 
+**P0 status 2026-11-27:** `[CULL]` implemented (`ChunkRenderManager` slow-frame
+log; `ChunkGraphCuller` reuses the fallback `ObjectArrayList` and exposes
+fallback flag/count). Build SUCCESS; jar 1,344,402 B, deployed
+`.bak-20261127-2150`. Status `compiled only` until a movement run; the run must
+show `[CULL] total/prepare/search/add/visible/fallback` for cull >5 ms.
+
 ### P1. GC/allocation churn (P0-priority, доказано)
 
 1. **P1.1** Собрать allocation stacks из JFR, сгруппировать по верхним
    кадрам для `byte[]`, `long[]`, `Object[]`, `HashMap`/Guava.
    Записать точные методы; не менять код до этого.
-2. **P1.2** Переиспользовать per-worker scratch там, где это безопасно:
-   - `ChunkBuilder.WorkerRunnable` уже держит `ChunkBuildBuffers` и
-     `ChunkRenderCacheLocal` (`ChunkBuilder.java:389–402`); добавить туда
-     scratch для `VisGraph`, `ChunkRenderBounds.Builder`,
-     `BlockPos.MutableBlockPos` **только если** `ChunkRenderData.build()`
-     не удерживает их после возврата.
-   - `ChunkRenderData.Builder.build()` (`:189–215`) сейчас отдаёт
-     `blockEntities` и `meshes` без копирования; переиспользование builder
-     без копирования запрещено. Либо копировать, либо не трогать.
-   - `ChunkRenderRebuildTask.performBuild` LVT не менять: Oculus
-     `MixinChunkRenderRebuildTask` с `require=1`. Scratch передавать через
-     поля worker/cache, а не через новые locals.
-3. **P1.3** Проверить `ChunkRenderData.copyAndReplaceMesh` (`:100–129`) и
-   `ChunkRenderTranslucencySortTask` (`:56–103`): на каждый DYNAMIC sort
-   создаются `ChunkRenderData`, `EnumMap`, `ObjectArrayList`,
-   `HashMap`, `ChunkMeshData`. Если JFR показывает их вклад — переиспользовать
-   или сделать lightweight result; не менять static path.
-4. **P1.4** Проверить `ChunkBuildBuffers.createMesh` (`:85–143`):
-   `new ChunkMeshData()` per pass; можно ли переиспользовать/пулить
-   `ChunkMeshData` после upload. Direct-буферы уже пулятся
-   `MeshBufferPool`; heap-часть — `ChunkMeshData`/карты.
-5. **P1.5** Измерить: JFR GC count/pauses, `[FRAME] build` heap,
-   `[HITCH] other/pass`. Acceptance: GC-паузы <10 ms в 60-секундном окне
-   или их число падает; heap live не растёт; стекло корректно; seam не тронут.
-6. **Риск:** `ChunkRenderData`/`ChunkMeshData` удерживаются до upload;
-   преждевременный reuse = пропавшие/битые чанки. Каждый reuse — с проверкой
-   жизненного цикла и `MixinApplyError`/визуальным тестом.
+2. **P1.2 — CANCELLED by P1.1.** Не переиспользовать `ChunkRenderData.Builder`,
+   `VisGraph`, `ChunkRenderBounds.Builder` и `BlockPos.MutableBlockPos` без
+   нового JFR-доказательства: sampled stacks не показывают их вкладом в
+   основной `byte[]`/GC. `ChunkRenderRebuildTask.performBuild` LVT не менять:
+   Oculus `MixinChunkRenderRebuildTask` с `require=1`.
+3. **P1.3** `ChunkRenderData.copyAndReplaceMesh`/`ChunkRenderTranslucencySortTask`
+   можно проверить только если следующий JFR покажет их стеки; пока не трогать.
+   Static path не менять.
+4. **P1.4** `ChunkBuildBuffers.createMesh` direct-буферы уже пулятся
+   `MeshBufferPool`; heap `ChunkMeshData` не является доказанным источником.
+   Не менять без стека.
+5. **P1.5** Измерять JFR GC count/pauses, `[FRAME] build` heap, `[HITCH]`.
+   Если GC остаётся от `AnvilChunkLoader`/Forge/vanilla — зафиксировать как
+   внешний/мировой вклад; не «чинить» Relictium вслепую.
+6. **Риск:** любой reuse `ChunkRenderData`/`ChunkMeshData` до upload = битые
+   чанки; без доказательства не делать.
 
 ### P2. Cull/update spikes (после P0-разбивки)
 
