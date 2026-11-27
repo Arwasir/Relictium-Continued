@@ -188,6 +188,11 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
   `update/cull=30-33`, `uploads=22.88` in `[HITCH]`; the sort queue is not the
   bottleneck. Next: identify present/GC and cull spikes before touching
   dynamic sort/index buffers.
+- The 440 -> 160 fps screenshots are a single `frame=49.65ms
+  present=45.83` at 21:00:07; the 5-second `avg=2.93ms max=49.65ms` hides it.
+  The 444 fps side is ~2.2 ms. Do not compare `[FRAME] avg` with the HUD.
+  `20:59:49` is a separate GC-like stall (`other=24.77`, heap 3622->1897 MiB);
+  `21:06:51/59` repeat `present=30ms`. JFR/GC correlation is the next step.
 
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 

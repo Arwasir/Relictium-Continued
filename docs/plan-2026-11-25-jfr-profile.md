@@ -511,11 +511,21 @@ spans remain unmeasured.
   20:58:22 `update=33.11 (cull=30.36)`, 20:59:35 `update=32.10 (cull=31.32)`,
   20:58:14 `uploads=22.88`. `[FRAME] max` reaches 57.84/49.65/39.23 ms.
   No errors.
+- **The user's 440 -> 160 fps comparison is a real instantaneous stall, not
+  the 1.3x 5-second average.** The 160 fps screenshot aligns with the
+  `21:00:07` frame: `frame=49.65ms`, `present=45.83`, `update=0.28`,
+  `render=1.18`, `other=2.36`. The 444 fps side is a ~2.2-2.3 ms frame around
+  `21:00:31`. The `[FRAME]` line at `21:00:11` reports `avg=2.93ms max=49.65ms`;
+  the average hides the stall. Do not use `[FRAME] avg` as the HUD FPS.
+- The `present` stalls are separate from chunk work. `20:59:49` has
+  `other=24.77` and a heap drop `3622->1897 MiB` (GC), while `21:00:07` has
+  `present=45.83` with no heap drop; `21:06:51/59` repeat `present=30.16/29.95`.
+  A GC log/JFR correlation is required before calling all of them GC.
 - Conclusion: sorting/rebuilds are no longer the motion bottleneck. Next
-  targets, in order: (1) identify the present/other spikes (GC vs driver) with
-  JFR or a GC log, without blind JVM tuning; (2) budget/optimize the
-  `update/cull` spikes during movement; (3) only then defer/index-buffer the
-  remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
+  targets, in order: (1) correlate the `present/other` stalls with GC/JFR and
+  with window/driver present, without blind JVM tuning; (2) budget/optimize
+  the `update/cull` spikes during movement; (3) only then defer/index-buffer
+  the remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
 
 ## Hotfix 2026-11-26 - classification opt-in
 
