@@ -193,6 +193,10 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
   The 444 fps side is ~2.2 ms. Do not compare `[FRAME] avg` with the HUD.
   `20:59:49` is a separate GC-like stall (`other=24.77`, heap 3622->1897 MiB);
   `21:06:51/59` repeat `present=30ms`. JFR/GC correlation is the next step.
+- JFR `motion-20261127.jfr` (21:16:03-21:18:03) confirms GC pauses of
+  13.6/15.0/16.7 ms align with `[HITCH] other=19.03/32.88/20.59`. The 45 ms
+  `present` at 21:00:07 is outside the recording and still unattributed; a
+  new recording must reproduce that exact stall.
 
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 

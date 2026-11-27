@@ -521,11 +521,18 @@ spans remain unmeasured.
   `other=24.77` and a heap drop `3622->1897 MiB` (GC), while `21:00:07` has
   `present=45.83` with no heap drop; `21:06:51/59` repeat `present=30.16/29.95`.
   A GC log/JFR correlation is required before calling all of them GC.
+- **JFR evidence (2026-11-27 21:16:03-21:18:03,
+  `motion-20261127.jfr`):** GC pauses align with the `other` hitches:
+  `21:16:49.896` 16.694 ms -> `[HITCH] other=20.59`;
+  `21:17:16.533` 14.977 ms + remark 11.957 ms -> `[HITCH] other=32.88`;
+  `21:17:54.180` 13.584 ms -> `[HITCH] other=19.03`. This confirms GC as a
+  real contributor to the 20-33 ms stalls. The 45.83 ms `present` event at
+  `21:00:07` is outside this recording and is not yet attributed.
 - Conclusion: sorting/rebuilds are no longer the motion bottleneck. Next
-  targets, in order: (1) correlate the `present/other` stalls with GC/JFR and
-  with window/driver present, without blind JVM tuning; (2) budget/optimize
-  the `update/cull` spikes during movement; (3) only then defer/index-buffer
-  the remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
+  targets, in order: (1) capture the 45 ms `present` stall in a new JFR/GC
+  recording (or reproduce it while recording); (2) reduce GC pressure and
+  budget the `update/cull` spikes; (3) only then defer/index-buffer the
+  remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
 
 ## Hotfix 2026-11-26 - classification opt-in
 
