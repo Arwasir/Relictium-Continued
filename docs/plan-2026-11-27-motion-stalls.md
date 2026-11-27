@@ -198,6 +198,26 @@ that does not need a rebuild (no draw, entity, or sort can come from it). The
 confirms `add` drops and `occlusion` is true; if `occlusion=false`, the search
 is traversing candidates without occlusion culling and must be addressed next.
 
+**Run 22:43-23:27 (post-fix):** `occlusion=true` on every `[CULL]` line, so
+graph occlusion is active. `rendered` is 1,114-4,201 against `visible`
+9,774-27,419 — the culler removes most candidates, but the **candidate walk**
+still costs: `search=16.18/22.87 ms` and `add=12.78/15.41/37.06 ms` on
+~20-24k candidates. The empty-skip did not remove the add spike; the next
+question is whether it is non-empty `addChunkToRenderLists` work or a GC that
+landed inside the measured span. The 37 ms add at 22:57:50 and 25.5 ms cull at
+22:59:53 were not covered by JFR.
+- **Why a mountain is not culled like a cave:** `ChunkGraphNode` visibility is
+  section-level (`VisGraph`/`SetVisibility`). A cave section is fully opaque,
+  so the BFS cannot leave it; a mountain usually does not fill 16^3 sections
+  with opaque blocks, so the section graph still reports see-through
+  connections and the BFS reaches chunks behind it. This is conservative
+  section occlusion, not per-pixel/GPU occlusion. `occlusion=true` +
+  `rendered < visible` proves it culls, but it cannot promise "nothing behind
+  the mountain is submitted".
+- Next P2 measurement: count empty-skipped vs non-empty-add sections and
+  correlate the remaining `add/search` spikes with JFR GC, before changing the
+  BFS or adding a budget.
+
 ### P1. GC/allocation churn (P0-priority, доказано)
 
 1. **P1.1** Собрать allocation stacks из JFR, сгруппировать по верхним
