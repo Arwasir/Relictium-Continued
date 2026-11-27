@@ -146,6 +146,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void update(float ticks, FrustumExtended frustum, int frame, boolean spectator) {
         long prepareStart = FrameProfiler.begin();
+        long cullPrepareStart = System.nanoTime();
 
         this.reset();
         this.unloadPending();
@@ -153,10 +154,16 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.setup(ticks);
 
         FrameProfiler.add(FrameProfiler.CULL_PREPARE, prepareStart);
+        this.cullPrepareNanos = System.nanoTime() - cullPrepareStart;
 
         this.iterateChunks(frustum, frame, spectator);
 
         this.dirty = false;
+
+        // TEMPORARY diagnostic (cleanup with the [CULL] tag): the regular [FRAME]
+        // line only reports the cull sum, which is not enough to tell the fallback
+        // search from the visible-list add. One line per 5 s, slow frames only.
+        this.logCullSpike(this.cullPrepareNanos + this.cullSearchNanos + this.cullAddNanos);
     }
 
     private void setup(float ticks) {
@@ -180,12 +187,17 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     private void iterateChunks(FrustumExtended frustum, int frame, boolean spectator) {
         long searchStart = FrameProfiler.begin();
+        long searchStartNanos = System.nanoTime();
         IntList list = this.culler.computeVisible(new Vec3d(cameraX, cameraY, cameraZ), frustum, frame, spectator);
+        this.cullSearchNanos = System.nanoTime() - searchStartNanos;
         FrameProfiler.add(FrameProfiler.CULL_SEARCH, searchStart);
+
+        this.cullVisibleCount = list.size();
 
         IntIterator it = list.iterator();
 
         long addStart = FrameProfiler.begin();
+        long addStartNanos = System.nanoTime();
 
         while (it.hasNext()) {
             ChunkRenderContainer<T> render = this.renders.get(it.nextInt());
@@ -193,7 +205,42 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             this.addChunk(render);
         }
 
+        this.cullAddNanos = System.nanoTime() - addStartNanos;
         FrameProfiler.add(FrameProfiler.CULL_ADD, addStart);
+    }
+
+    // TEMPORARY diagnostic (cleanup with the [CULL] tag).
+    private long cullPrepareNanos;
+    private long cullSearchNanos;
+    private long cullAddNanos;
+    private int cullVisibleCount;
+    private long lastCullLog;
+
+    private void logCullSpike(long totalNanos) {
+        if (totalNanos < 5_000_000L) {
+            return;
+        }
+
+        long now = System.nanoTime();
+
+        if (now - this.lastCullLog < 5_000_000_000L) {
+            return;
+        }
+
+        this.lastCullLog = now;
+
+        boolean fallback = false;
+        int fallbackCount = 0;
+
+        if (this.culler instanceof ChunkGraphCuller) {
+            ChunkGraphCuller graphCuller = (ChunkGraphCuller) this.culler;
+            fallback = graphCuller.usedFallbackInLastSearch();
+            fallbackCount = graphCuller.getLastFallbackCount();
+        }
+
+        Relictium.logger().info("[CULL] total={}ms prepare={}ms search={}ms add={}ms visible={} fallback={} fallbackCount={}",
+                totalNanos / 1.0e6, this.cullPrepareNanos / 1.0e6, this.cullSearchNanos / 1.0e6,
+                this.cullAddNanos / 1.0e6, this.cullVisibleCount, fallback, fallbackCount);
     }
 
     private void addChunk(ChunkRenderContainer<T> render) {

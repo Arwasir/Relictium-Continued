@@ -3,6 +3,7 @@ package me.jellysquid.mods.sodium.client.render.chunk.cull.graph;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import me.jellysquid.mods.sodium.client.render.chunk.cull.ChunkCuller;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
 import me.jellysquid.mods.sodium.client.util.math.FrustumExtended;
@@ -15,9 +16,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 
 public class ChunkGraphCuller implements ChunkCuller {
     private static final int DIRECTION_DOWN = 1 << EnumFacing.DOWN.ordinal();
@@ -30,6 +29,7 @@ public class ChunkGraphCuller implements ChunkCuller {
     private final Long2ObjectMap<ChunkGraphNode> nodes = new Long2ObjectOpenHashMap<>();
 
     private final ChunkGraphIterationQueue visible = new ChunkGraphIterationQueue();
+    private final ObjectArrayList<ChunkGraphNode> bestNodes = new ObjectArrayList<>();
     private final World world;
     private final int renderDistance;
 
@@ -39,9 +39,21 @@ public class ChunkGraphCuller implements ChunkCuller {
     private int activeFrame = 0;
     private int centerChunkX, centerChunkY, centerChunkZ;
 
+    // TEMPORARY diagnostics for [CULL]; no behavior change.
+    private boolean lastSearchUsedFallback;
+    private int lastFallbackCount;
+
     public ChunkGraphCuller(World world, int renderDistance) {
         this.world = world;
         this.renderDistance = renderDistance;
+    }
+
+    public boolean usedFallbackInLastSearch() {
+        return this.lastSearchUsedFallback;
+    }
+
+    public int getLastFallbackCount() {
+        return this.lastFallbackCount;
     }
 
     @Override
@@ -105,6 +117,8 @@ public class ChunkGraphCuller implements ChunkCuller {
         this.useOcclusionCulling = Minecraft.getMinecraft().renderChunksMany;
 
         this.visible.clear();
+        this.lastSearchUsedFallback = false;
+        this.lastFallbackCount = 0;
 
         int blockX = MathHelper.floor(cameraPos.x);
         int blockY = MathHelper.floor(cameraPos.y);
@@ -131,8 +145,10 @@ public class ChunkGraphCuller implements ChunkCuller {
             this.visible.add(rootNode);
         } else {
             chunkY = MathHelper.clamp(chunkY, 0, 15);
+            this.lastSearchUsedFallback = true;
 
-            List<ChunkGraphNode> bestNodes = new ArrayList<>();
+            ObjectArrayList<ChunkGraphNode> bestNodes = this.bestNodes;
+            bestNodes.clear();
 
             for (int x2 = -this.renderDistance; x2 <= this.renderDistance; ++x2) {
                 for (int z2 = -this.renderDistance; z2 <= this.renderDistance; ++z2) {
@@ -150,6 +166,7 @@ public class ChunkGraphCuller implements ChunkCuller {
             }
 
             bestNodes.sort(Comparator.comparingDouble(node -> node.getSquaredDistance(cameraPos.x, cameraPos.y, cameraPos.z)));
+            this.lastFallbackCount = bestNodes.size();
 
             for (ChunkGraphNode node : bestNodes) {
                 this.visible.add(node);
