@@ -197,6 +197,12 @@ BSL в `program\gbuffers_water.glsl:832-864` и `program\shadow.glsl:233-243`
   13.6/15.0/16.7 ms align with `[HITCH] other=19.03/32.88/20.59`. The 45 ms
   `present` at 21:00:07 is outside the recording and still unattributed; a
   new recording must reproduce that exact stall.
+- JFR `motion-20261127-b.jfr` (21:23:04-21:26:04): GC pauses 8.7/17.4/22.0 ms,
+  heap 5.4-5.5 GB -> 1.3-1.5 GB; live heap ~1.3 GB, ~4 GB garbage. Live
+  histogram: byte[] 246.7 MB, long[] 99.5 MB, Object[] 48.7 MB, maps ~70 MB.
+  `21:24:48 pass=19.17` matches GC; `21:25:18 present=18.23` and the 45.83 ms
+  present do not. `21:25:24 cull=26.43` is a separate cull spike. Next:
+  allocation/GC reduction and cull budget before present/GPU work.
 
 ### 2.2. Что подтверждено в прогоне 21:47–22:01
 

@@ -528,11 +528,23 @@ spans remain unmeasured.
   `21:17:54.180` 13.584 ms -> `[HITCH] other=19.03`. This confirms GC as a
   real contributor to the 20-33 ms stalls. The 45.83 ms `present` event at
   `21:00:07` is outside this recording and is not yet attributed.
+- **JFR second recording (`motion-20261127-b.jfr`, 21:23:04-21:26:04):**
+  GC pauses `21:24:20` 8.716 ms, `21:24:48` 17.382 ms, `21:25:25`
+  22.015 ms. `GCHeapSummary` shows 5.4-5.5 GB before -> 1.3-1.5 GB after;
+  the live set is ~1.3 GB and ~4 GB is garbage. `jcmd GC.class_histogram`
+  top live classes: `byte[]` 246.7 MB, `long[]` 99.5 MB, `Object[]` 48.7 MB,
+  `HashMap`/`Node`/Guava maps together ~70 MB; `ChunkRenderContainer` 5.9 MB,
+  `ChunkGraphNode` 4.9 MB. This is allocation churn, not a leak.
+- GC hitches: `21:24:48 pass=19.17 (draw setup=18.73)` coincides with the
+  17.382 ms GC; `21:24:56 other=17.26` and `21:25:18 present=18.23` do **not**
+  match a GC event. The 45.83 ms `present` at 21:00 is also not correlated
+  with GC. `21:25:24 update=26.56 (cull=26.43)` is a separate cull spike.
 - Conclusion: sorting/rebuilds are no longer the motion bottleneck. Next
-  targets, in order: (1) capture the 45 ms `present` stall in a new JFR/GC
-  recording (or reproduce it while recording); (2) reduce GC pressure and
-  budget the `update/cull` spikes; (3) only then defer/index-buffer the
-  remaining `DYNAMIC` sorts. Do not revert static sort: it is verified.
+  targets, in order: (1) reduce allocation/GC churn (proven by JFR, no JVM
+  tuning) and budget the `update/cull` spikes; (2) investigate the
+  `present`/GPU stalls separately (18/45 ms, no GC correlation); (3) only
+  then defer/index-buffer the remaining `DYNAMIC` sorts. Do not revert
+  static sort: it is verified.
 
 ## Hotfix 2026-11-26 - classification opt-in
 
