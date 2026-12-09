@@ -12,6 +12,24 @@ JVM-ключи (`-Xmn`, `MaxGCPauseMillis`, GC-выбор и т.п.). Любой
 работать на стандартном запуске Forge 1.12.2 / Java 8. JVM-флаги допустимы
 только как диагностика в тестовом профиле, не как поставляемое решение.
 
+## Статус закрытия 2026-12-09
+
+- **P0** `[CULL]` и empty-skip: `compiled only`, deployed; нужен movement-run
+  для `search/add/rendered/occlusion`.
+- **P1.1** JFR allocation stacks: `verified`; основной GC-мусор — world/IO/
+  Forge/HUD, не chunk build. **P1.2 scratch reuse — `DEAD`**.
+- **P1 safe fixes 2026-12-09:** `MeshBufferPool` O(1) count, `ChunkBuilder`
+  upload-map reuse, `SodiumWorldRenderer` dirty `||`, allocation-free fluid
+  velocity; `compiled only`, deployed. См.
+  `docs/audit-2026-12-09-old-architecture-hotspots.md`.
+- **P2:** empty-section skip deployed; `search`/`add` на ~20k остаются.
+  Async cull/budget — следующий срез; depth/HZB/queries — отдельный
+  экспериментальный срез (C4 в аудите).
+- **P3 present/GC:** 45 ms `present` не коррелирует с GC; JFR/GPU-проверка
+  остаётся. JVM-тюнинг исключён.
+- **P4 dynamic sort/index buffer:** не начинать, пока cull/present не
+  доказаны; static sort не откатывать.
+
 ---
 
 ## 0. Резюме

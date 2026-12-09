@@ -32,6 +32,57 @@
 
 ---
 
+## 0.1. Срез 2026-12-09: безопасные fixes (`compiled only`, deployed)
+
+Jar `relictium-1.2.0.jar` 1,344,709 B, SHA-256
+`9324304F0AAEFD66ED698734D62C513A3A53FAD9791EBEE0A4B0F6C0092BBA5F`,
+backup `.bak-20261209-2134`. Клиент не запускался; всё ниже — `compiled only`.
+
+| Изменение | Файл | Что сделано | Ограничение |
+| --- | --- | --- | --- |
+| O(1) pool count | `MeshBufferPool.java` | `POOLED_COUNT` вместо `ConcurrentLinkedQueue.size()`; счётчик синхронизирован с poll/offer | `acquire` всё ещё перебирает до 64 буферов; size-class buckets не сделаны |
+| Upload-map reuse | `ChunkBuilder.java` | `uploadFilterMap` переиспользуется; `new Reference2ReferenceLinkedOpenHashMap` на кадр убран | `DequeDrain` ещё создаётся; map живёт до следующего вызова |
+| Dirty-check | `SodiumWorldRenderer.java` | `|` → `||`; short-circuit | `lastFogDistance` всё ещё мёртвое поле (не удалял) |
+| Fluid velocity scratch | `WorldUtil.java`, `FluidRenderer.java` | новый overload `getVelocity(..., Vector3d dest, MutableBlockPos scratch)`; `FluidRenderer` использует `velocityScratch`/`scratchPos`; `pos.north()/south()/up()` заменены на `setPos` | старый overload сохраняет аллокации для внешних вызовов; клиентский тест не проводился |
+
+**Не внедрено и почему:**
+
+- `BlockRenderer` cull/getQuads — `DEAD (as a safe parity fix)`: ванильный
+  порядок такой же; см. B1.
+- `VisGraph`/`WorldSlice`/`ClonedChunkSectionCache.release` — нет
+  доказанного JFR-стека/lifecycle; риск сломать ownership.
+- `method_15756` — сначала сверить с оригиналом; не угадывать оси.
+- async cull, index buffers, multidraw cache — отдельные срезы; Oculus seam.
+- depth/HZB/queries — C4, экспериментальный срез.
+
+---
+
+## 0.2. GC: почему большой сборщик не означает «мусор каждый кадр»
+
+- **Dirty cull ≠ heap garbage.** Поворот камеры на 5° инвалидирует frustum
+  cull/render lists; BFS обходит ~20k секций и заново строит видимые списки.
+  Меши/VBO секций при этом не пересоздаются; это CPU-работа cull, а не
+  4 GB мусора.
+- **Кадр не «становится мусорным».** VBO/direct-буферы живут, пока секция
+  видима; `directPool` 143.59 MiB. Мусор — это старые `ChunkRenderData`,
+  NBT/RegionFile, Forge item, HUD/entity temporaries, которые накапливаются
+  за десятки секунд.
+- **4 GB — накопленный garbage, не объём кадра.** JFR: 3 major GC за 180 с,
+  heap 5.4→1.3-1.5 GB; live ~1.3 GB. Это ~60-70 MB/s аллокаций; при 60 fps
+  ~1 MB/кадр, не «весь экран».
+- **Большой heap — не выбор Relictium.** Размер heap задаёт лаунчер/JVM;
+  live set — мир/чанки/Forge. Менять его флагами нельзя по продуктовому
+  требованию. G1 на Java 8 не гарантирует <2.5 ms; ZGC/Shenandoah — не Java 8.
+- **Почему не ручной allocator:** объекты Minecraft/Forge/Oculus имеют
+  переменный размер, общие ссылки и время жизни вне рендера. Пул без
+  refcount/поколений = use-after-free/порча. Native/direct пулы уже
+  используются; остальное — чужие объекты.
+- **Практический вывод:** убирать allocation rate и cull-спайки, а не
+  «отключать GC». Для 400 fps единственный радикальный путь — другой JVM/GC,
+  что вне 1.12/Forge и вне продукта.
+
+---
+
 ## 1. Корректность / возможные баги
 
 ### A1. `WorldUtil.method_15756` не проверяет соседей (P0, `parsed only`)
@@ -130,6 +181,13 @@ boolean dirty = x != lastX || y != lastY || z != lastZ
 вызовов; проверить с OptiFine/CTM/модными моделями. Не менять `cull=false`.
 **Kill:** JFR/worker profile после перестановки не показывает снижения времени
 `ChunkRenderRebuildTask.performBuild`; тогда `DEAD`.
+
+**Correction 2026-12-09:** ванильный `BlockModelRenderer.renderModelSmooth/Flat`
+тоже вызывает `getQuads` **до** `shouldSideBeRendered` (MCP lines 68-70,
+95-97). Поэтому перестановка — не parity-фикс, а отклонение от ванильного
+порядка ради производительности. `DEAD (as a safe parity fix)`. Не внедрять
+без отдельного compatibility-теста модных моделей; оставить как возможный
+opt-in эксперимент.
 
 ### B2. `VisGraph.computeVisibility` — аллокации на каждую секцию (P1, `parsed only`)
 
