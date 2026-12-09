@@ -282,6 +282,43 @@ Oculus `addIndirectDrawCall`. Не менять сигнатуру.
 fallback reuse уже сделан. Дальше: async cull, budget, или BFS-оптимизация;
 не менять `MixinChunkRenderManager`/shadow swap.
 
+### C4. Depth/HZB occlusion: не то, что делает современный Sodium (P2, `parsed only`)
+
+Проверено по локальному современному Sodium
+(`I:\MINECRAFT_MODS\sodium\common\src\main\java\net\caffeinemc\mods\sodium\client\render\chunk`):
+
+- `occlusion/OcclusionCuller.java`, `occlusion/VisibilityEncoding.java`,
+  `occlusion/GraphDirection.java` — **section visibility graph**;
+- `async/CullTask.java` — асинхронный cull, `CullType`/`SectionTree`;
+- в grep нет `SAMPLES_PASSED`, `GL_ANY_SAMPLES`, `HZB`, `HiZ`, `occlusionQuery`.
+- Embeddium использует тот же `OcclusionCuller`/`VisibilityEncoding`.
+
+То есть «новая версия» в нашем референсе — это async graph cull, а не
+depth-map/HZB. C4 — отдельная технология:
+
+**GPU occlusion queries:** рисовать AABB секций/регионов с depth-test против
+глубины предыдущего кадра, `GL_ANY_SAMPLES_PASSED`, async query pool.
+Плюсы: реально режет «за горой». Минусы/ограничения:
+- main depth 1.12 — renderbuffer (не sampleable); нужен depth texture/FBO
+  (Oculus владеет depth только в shader path; shaders off — нет);
+- forward renderer: нет готового depth prepass; нужен собственный проход
+  AABB по предыдущей глубине или копирование/резолв;
+- latency 1 кадр, query pool, stalls при readback;
+- 4k секций на запрос — дорого; нужно группировать регионы/деревья;
+- Oculus seam: FBO/depth/pass ownership и shadow pass; менять нельзя без
+  координации.
+
+**HZB:** depth mip-chain + compute/occlusion test. Ещё дороже: GL 4.3
+compute, depth texture, resolve, бинард-пирамида; Java 8/LWJGL2 + Oculus;
+не дефолт для 1.12.
+
+**CPU readback depth:** слишком медленно; не рассматривать.
+
+**Решение:** практичный следующий шаг — async graph cull/budget (как modern
+Sodium), а depth/HZB/queries — отдельный экспериментальный срез, только если
+нужно именно «ничего за горой» и есть бюджет на Oculus/FBO-координацию.
+Не включать в текущий cull-фикс.
+
 ---
 
 ## 4. Старая архитектура Minecraft, которая остаётся
