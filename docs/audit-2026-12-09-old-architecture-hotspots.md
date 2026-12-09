@@ -52,16 +52,22 @@ benchmark and cannot be attributed to the safe fixes. Comparable full-scene
 windows are 2.4-3.3 ms; cull spikes remain `search=10-19 ms` and
 `add=11-29 ms` on ~20-26k candidates. Do not quote 1121 as a general gain.
 
-**Weather observation 22:16 (`unverified`):** screenshot 631 fps with
-`C: 17/67600` (snow/rain visible). The 5-second `[FRAME]` windows are
-3.0-3.4 ms, `render=0.70-0.85`, `draw setup=0.48-0.60`, `cull=0`,
-`particles=0.01`, `other=2.0-2.3`; the HUD 631 is an instantaneous sample.
-`[HITCH]` at 22:16:33/35 has `present=34.60/18.81`, not cull/chunk work.
-This points at the vanilla weather/present/other path, not Relictium chunk
-work. **A/B:** same position/pose, `/weather clear` vs rain/snow, record
-`[FRAME] avg/max`, `present`, `other`, `C`, and `[HITCH]`. Do not modify the
-weather path until that A/B shows a reproducible delta; it is outside
-Relictium's chunk renderer.
+**Weather A/B 22:20-22:21 - `verified 2026-12-09` (cost), exact subcall `parsed only`:**
+same XYZ `2984.845/103/-814.363`, same yaw/pitch, `C: 15/67600`; only weather
+changes.
+
+| Window | avg | render | setup | cull | particles | other | HUD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| snow 22:20:03-22:20:58 | 1.64→1.10→1.36 | 0.08 | 0.05 | 0.00 | 0.00 | 1.29→0.81→1.07 | 752 |
+| clear 22:21:03-22:21:33 | 1.23→0.93→1.01 | 0.08 | 0.05 | 0.00 | 0.00 | 0.94→0.65→0.74 | 1081 |
+
+So the weather delta is **entirely in `other`** (≈0.3-0.5 ms at this empty-sky
+pose), not in Relictium chunk/cull/particles. `render`, `draw setup`, `cull`
+and `particles` are identical. `[HITCH]` present stalls (27-29 ms) appear in
+both windows, so they are not weather-specific. The likely owner is the vanilla
+`RenderGlobal.renderRainSnow` path (not probed directly; `parsed only`).
+Do not change the chunk path for this; weather optimization is a separate
+(Oculus/vanilla) slice.
 
 **Не внедрено и почему:**
 
