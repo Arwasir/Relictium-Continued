@@ -1,0 +1,342 @@
+# Аудит Relictium: старые hotspots и плохие оптимизации
+
+Дата: 2026-12-09. Статус: **аудит; код не менялся**.
+Референсы, прочитанные в этом проходе: working tree Relictium; `AGENTS.md`;
+`docs/plan-2026-11-27-motion-stalls.md`; `docs/plan-2026-11-23-memory-allocation-gc.md`;
+`docs/plan-2026-11-21-modern-renderer-alignment.md`;
+`.opencode/notes/forge-workspace.md` (архив прошлых сессий); MCP `VisGraph.java`.
+
+Статус-слова: `implemented` · `partially implemented` · `parsed only` ·
+`compiled only` · `unverified` · `verified <дата>` · `DEAD <что опровергнуто>`.
+
+Этот файл — журнал находок. Каждая запись должна быть либо исправлена, либо
+помечена `DEAD` с указанием, какой именно вывод её убил. Не переоткрывать
+`DEAD` без нового доказательства.
+
+---
+
+## 0. Что уже известно и не переоткрывать
+
+- Static sort: порт Embeddium canonical-camera; `STATIC` сортируется один раз,
+  без retained-копии; glass проверен; `directPool` 143.59 MiB. См.
+  `plan-2026-11-27-motion-stalls.md`.
+- Culling: `occlusion=true`; `rendered` 1–4k vs `visible` 9–27k. Проблема не
+  «occlusion выключен», а стоимость обхода кандидатов и section-level
+  консервативность.
+- Основной GC-мусор в JFR — `AnvilChunkLoader`/`RegionFile`/F3 HUD/Forge item,
+  не chunk-build scratch. `DEAD: chunk-build scratch — главный источник GC`.
+- JVM-флаги и кастомные ключи запуска — вне продукта; только диагностика.
+- Oculus seam: `begin(BlockRenderPass)`, `setupDrawBatches`,
+  `addIndirectDrawCall(IIII)`, `createRegionTessellation`, атрибуты 0–9,
+  XHFP stride 44, zero `bindTexture`, shadow-list swap — не менять.
+
+---
+
+## 1. Корректность / возможные баги
+
+### A1. `WorldUtil.method_15756` не проверяет соседей (P0, `parsed only`)
+
+Файл: `me/jellysquid/mods/sodium/common/util/WorldUtil.java:71-79`.
+
+```java
+for (int i = 0; i < 2; ++i) {
+    for (int j = 0; j < 2; ++j) {
+        IBlockState block = world.getBlockState(pos); // i/j не используются
+        ...
+    }
+}
+```
+
+`i` и `j` нигде не участвуют: обе итерации читают **одну и ту же** позицию.
+Комментарий обещает проверку 2×2×2/3×3×3 (в зависимости от оригинала), но её
+нет. Это похоже на ошибку порта, а не на оптимизацию: для воды/waterlogged
+соседние состояния могут учитываться неверно.
+
+**Проверка:** сравнить с `mc-source` / современным Sodium/Embeddium
+`method_15756`/`FluidState`; воспроизвести на воде у блока с частичной
+коллизией; проверить, какие грани воды рисуются.
+**Fix idea:** использовать `pos.add(i, j, 0)`/`pos.add(i, 0, j)` в соответствии
+с оригиналом, без изменения сигнатуры. **Не угадывать порядок осей** —
+сначала прочитать оригинал.
+**Kill:** если оригинал 1.12.2 действительно читает только `pos` (маловероятно,
+но возможно), пометить `DEAD: loops are intentional` с цитатой.
+
+### A2. `WorldUtil.getVelocity` аллоцирует на каждый fluid-блок (P1, `parsed only`)
+
+Файл: `WorldUtil.java:21-45,50-57`.
+
+- `new Vector3d()` и `new BlockPos.MutableBlockPos(pos)` на каждый вызов;
+- в ветке `LEVEL >= 8` — `pos.north()`, `pos.south()`, `pos.west()`, `pos.east()`,
+  `pos.up().south()` и т.д. создают новые `BlockPos` (8+ объектов);
+- `FluidRenderer.render` вызывает `getVelocity` для каждого flowing fluid блока
+  (`FluidRenderer.java:167`).
+
+**Impact:** вода/лава с течением; на водных сценах это тысячи мелких аллокаций
+за rebuild. JFR-стеки не выделили `Vector3d` явно, поэтому impact `unverified`.
+**Fix idea:** передавать `BlockPos.MutableBlockPos`/числовые координаты из
+`FluidRenderer.scratchPos` или worker-scratch; заменить `pos.north()` и т.п. на
+`setPos(x, y, z±1)` без создания объектов.
+**Risk:** `WorldUtil` — static utility; scratch должен быть per-worker/thread-safe.
+**Kill:** JFR allocation stacks после прогрева не показывают `Vector3d`/`BlockPos`
+из `getVelocity`; тогда оставить.
+
+### A3. `ClonedChunkSectionCache.release` — пустой метод (P1, `parsed only`)
+
+Файлы: `ClonedChunkSectionCache.java:61-63`, `ChunkRenderContext.java:29-35`.
+
+`ChunkRenderContext.releaseResources()` обходит секции и вызывает
+`section.getBackingCache().release(section)`, но `release` пуст. `ClonedChunkSection`
+не возвращается в пул; живёт в LRU-кэше (max 512, cleanup по времени 5 с).
+Это может быть осознанным (кэш сам ограничивает), но тогда `releaseResources`
+— мёртвый путь. Если задумывался per-task pool, он не работает.
+
+**Проверка:** посмотреть upstream `ClonedChunkSectionCache`/`ClonedChunkSection`;
+сравнить с `MAX_CACHE_SIZE`/`cleanup`. Если кэш — единственный владелец,
+пометить `DEAD: release is intentionally no-op`, иначе реализовать возврат.
+**Impact:** память/латентность при пересборке; JFR не подтверждал.
+
+### A4. `SodiumWorldRenderer.updateChunks` dirty-проверка через `|` (P3, `parsed only`)
+
+Файл: `SodiumWorldRenderer.java:221-223`.
+
+```java
+boolean dirty = x != lastX || y != lastY || z != lastZ
+        || (double) pitch != lastPitch | (double) yaw != lastYaw;
+```
+
+`|` — bitwise, не short-circuit; оба сравнения выполняются всегда. Это не
+функциональный баг, но лишняя работа; заменить на `||`. Поля
+`lastCameraPitch/lastCameraYaw` используются, `lastFogDistance` только
+записывается (строки 60,234), не читается — мёртвое поле.
+
+---
+
+## 2. Горячие пути мешинга
+
+### B1. `BlockRenderer.renderModel`: `getQuads` до cull (P1, `parsed only`)
+
+Файл: `BlockRenderer.java:64-77`.
+
+Для каждого из 6 направлений сначала вызывается
+`model.getQuads(state, dir, random.nextLong())`, и только потом
+`if (!cull || state.shouldSideBeRendered(...))`. Для скрытых граней список
+квадов выбирается впустую (плюс `random.setSeed`). Старый план
+(`plan-2026-11-21`) оценивал это ~35% worker-времени; это не перепроверено
+после текущих изменений.
+
+**Fix idea:** при `cull == true` сначала `shouldSideBeRendered`, затем
+`getQuads`; для `cull == false` — как сейчас.
+**Risk:** модные `getQuads` могут иметь побочные эффекты/зависеть от порядка
+вызовов; проверить с OptiFine/CTM/модными моделями. Не менять `cull=false`.
+**Kill:** JFR/worker profile после перестановки не показывает снижения времени
+`ChunkRenderRebuildTask.performBuild`; тогда `DEAD`.
+
+### B2. `VisGraph.computeVisibility` — аллокации на каждую секцию (P1, `parsed only`)
+
+Файлы: `ChunkRenderRebuildTask.java:74-76,188`; MCP
+`net/minecraft/client/renderer/chunk/VisGraph.java:20,40-63,71-96`.
+
+На каждый rebuild:
+- `new VisGraph()` (BitSet 4096);
+- `occluder.computeVisibility()` создаёт `SetVisibility`, `EnumSet`,
+  `ArrayDeque`, `IntegerCache`-объекты в flood fill;
+- `ChunkRenderData` хранит результат `SetVisibility` до следующего обновления.
+
+`VisGraph` не имеет публичного `clear`; BitSet приватный. Reuse без доступа
+невозможен; нужно либо mixin/accessor, либо собственный эквивалент.
+**Impact:** 15k rebuild при загрузке; JFR sampling не показал эти стеки
+явно, поэтому `unverified`. Проверить `jdk.ObjectAllocationInNewTLAB` с
+фильтром по `VisGraph`/`SetVisibility`/`EnumSet`.
+**Fix idea:** сначала измерить; потом либо accessor `reset()` для BitSet,
+либо переиспользуемый flood-fill scratch (без создания `EnumSet`/Deque на
+каждый вызов). Не менять `SetVisibility` контракт Oculus/vanilla без проверки.
+
+### B3. `SmoothBiomeColorBlender`: до 16 `colorMultiplier` на quad (P2, `parsed only`)
+
+Файл: `SmoothBiomeColorBlender.java:25-34,52-72`.
+
+Для non-aligned tinted quad каждый из 4 vertex вызывает 4 соседних
+`colorMultiplier` → до 16 вызовов на quad. Для травы/листвы это может быть
+заметно. `cachedRet` переиспользуется, но вычисления повторяются.
+**Fix idea:** кэшировать цвета по `(biome, colorIndex)`/`BlockPos` в
+`WorldSlice`/`BiomeColorCache`; либо вычислять 2×2 цвета один раз на quad,
+если вершины используют те же клетки. Сначала измерить.
+**Risk:** модные `IBlockColor` могут зависеть от точной позиции; кэш должен
+учитывать `colorIndex` и позицию.
+
+### B4. `WorldSlice.prepare` — массивы/контекст на rebuild (P2, `parsed only`)
+
+Файл: `WorldSlice.java:101-139`.
+
+На каждый rebuild:
+- `new StructureBoundingBox(...)`;
+- `new ClonedChunkSection[SECTION_TABLE_ARRAY_SIZE]` (64 элемента);
+- `new ChunkRenderContext(...)`;
+- `ChunkRenderCacheLocal.init` создаёт `new WorldSliceLocal` (`:51-57`), потому
+  что mods требуют уникальный объект.
+
+`ClonedChunkSection` сами кэшируются, но контекст/массив — нет.
+**Fix idea:** pool `ChunkRenderContext`/`StructureBoundingBox`/array per worker
+**только если** `releaseResources`/кэш гарантируют, что массив больше не
+нужен; `WorldSliceLocal` оставить новым (mod compatibility comment).
+**Kill:** JFR stacks не показывают эти классы; тогда low priority.
+
+### B5. `MeshBufferPool`: `size()` O(n) и линейный поиск (P2, `parsed only`)
+
+Файл: `MeshBufferPool.java:37-59,78-100`.
+
+- `ConcurrentLinkedQueue.size()` — O(n) обход; вызывается в `release` на каждый
+  буфер (до 64 элементов), т.е. до 64 проверок на release.
+- `acquire` перебирает до `MAX_POOLED_BUFFERS` и перекладывает кандидатов
+  обратно; при высоком churn это O(64) на каждый mesh.
+- Единая очередь без size-class: маленький buffer может быть выдан под большой
+  запрос (best capacity), а большие остаются.
+
+**Fix idea:** `AtomicInteger` count для O(1) size; несколько очередей по
+bucket-size (4K/8K/16K/…) или `Long2Object` buckets; выдавать минимально
+подходящий bucket. Не менять семантику «не выдавать retained copy».
+**Impact:** moderate; measure `MeshBufferPool.acquire/release` with JFR/profiler.
+
+### B6. `ChunkBuilder.filterChunkBuilds` — map на каждый upload frame (P2, `parsed only`)
+
+Файл: `ChunkBuilder.java:181-199,208-216`.
+
+`performPendingUploads` создаёт `new Reference2ReferenceLinkedOpenHashMap` и
+`new DequeDrain<>(...)` на каждый кадр с непустой uploadQueue. Максимум
+`MAX_UPLOADS_PER_FRAME=24`; map нужен для замены rebuild/sort результатов.
+**Fix idea:** переиспользовать map/iterator/scratch (clear + put) или
+массивы; убрать `DequeDrain` allocation. Low/moderate.
+**Kill:** JFR не показывает эти классы; тогда low.
+
+### B7. Per-frame `Vec3d` для камеры/cull (P3, `parsed only`)
+
+- `ChunkBuilder.setCameraPosition` (`:251-253`) создаёт `new Vec3d` каждый кадр
+  из `SodiumWorldRenderer.updateChunks:217`;
+- `ChunkRenderManager.iterateChunks` (`:191`) создаёт `new Vec3d` на каждый
+  cull;
+- `ChunkRenderManager.addChunk`/`ChunkRenderContainer` вычисляют расстояния
+  скалярно; можно передавать `double`/float без `Vec3d`.
+
+**Fix idea:** хранить camera x/y/z в `ChunkBuilder`/manager; передавать
+`Vec3d` только в API, которому он реально нужен; для culler — перегрузка с
+`double x,y,z`. Low impact, но убирает шум из JFR.
+
+### B8. `ChunkRenderData`/sort task allocations (P2, `parsed only`, old plan)
+
+- `ChunkRenderData.copyAndReplaceMesh` (`:100-129`) создаёт `new ChunkRenderData`,
+  `new EnumMap`, `new ObjectArrayList` на каждый DYNAMIC sort;
+- `ChunkRenderTranslucencySortTask` (`:56-103`) создаёт `new HashMap`,
+  `new ChunkMeshData`, `VertexData` на sort;
+- `ChunkRenderRebuildTask` создаёт `ChunkRenderData.Builder`, `VisGraph`,
+  `ChunkRenderBounds.Builder`, `BlockPos.MutableBlockPos` на rebuild.
+
+JFR 2026-11-27 не показал их как основной GC-источник, но сортировки/rebuild
+ещё могут давать всплески. Не переиспользовать до измерения жизненного цикла;
+`ChunkRenderData.Builder.build()` отдаёт `meshes`/`blockEntities` без копий.
+
+### B9. `Multidraw`: per-pass command/uniform rebuild (P2, `parsed only`)
+
+Файл: `MultidrawChunkRenderBackend.java:315-340,373-427`.
+
+На каждый pass:
+- `buildCommandBuffer` заново собирает command buffer и сортирует
+  `pendingBatches` по `camDistance`;
+- `setupDrawBatches` заново заполняет uniform buffer для всех видимых секций;
+- `render` загружает command/uniform buffer каждый pass.
+
+Modern Sodium кэширует per-region draw batches и обновляет только при
+изменении секции/камеры. Это старый план Phase 2; требует координаты с
+Oculus `addIndirectDrawCall`. Не менять сигнатуру.
+
+---
+
+## 3. Culling / граф
+
+### C1. Section-level occlusion консервативен (P1, `verified` по логам)
+
+- `occlusion=true`, `rendered` 1–4k vs `visible` 9–27k;
+- `search` 16–23 ms и `add` 12–37 ms на ~20k кандидатов;
+- пещера режется (полностью непрозрачные секции), гора — нет, потому что
+  `VisGraph`/`SetVisibility` работает на 16³ и не знает per-pixel occlusion.
+
+**Идеи:**
+1. async cull + temporal reuse (modern Sodium PR #2887; старый план Phase 1);
+2. budget/optimize `ChunkGraphCuller` BFS/add;
+3. GPU occlusion queries/per-pixel — отдельный большой срез, не в 1.12-порте
+   без координации с Oculus.
+
+### C2. `SodiumWorldRenderer.isEntityVisible` вызывает `getRenderBoundingBox` (P2, `parsed only`)
+
+Файл: `SodiumWorldRenderer.java:450-485`.
+
+На каждую сущность каждый кадр — `entity.getRenderBoundingBox()`. Vanilla
+часто возвращает `getEntityBoundingBox()` без аллокации, но модные/override
+могут создавать `AxisAlignedBB`; JFR 2026-11-27 показывал `AxisAlignedBB`
+33 MB — часть может быть здесь. Кэш по entity/позиции сложен; сначала
+проверить, какие `Entity` override аллоцируют.
+
+### C3. `ChunkRenderManager` graph search/add (P1, `verified` логами)
+
+`visible` ~20k, `rendered` ~4k; `search`/`add` — основные cull-спайки.
+`ChunkGraphIterationQueue` preallocated 4096, растёт до 20k+; `bestNodes`
+fallback reuse уже сделан. Дальше: async cull, budget, или BFS-оптимизация;
+не менять `MixinChunkRenderManager`/shadow swap.
+
+---
+
+## 4. Старая архитектура Minecraft, которая остаётся
+
+| Механизм 1.12.2 | Почему плохо | Что можно сделать |
+| --- | --- | --- |
+| `VisGraph`/`SetVisibility` per 16³ | консервативно; не режет частичную гору | async/edge cull, GPU queries |
+| `BufferBuilder`/immediate mode для entity/item/particle | аллокации, per-draw state | не трогать: Oculus/OptiFine контракт; entity batching только shaders-off |
+| `ExtendedBlockStorage`/NibbleArray | копирование в `WorldSlice` | pool contexts; не менять формат |
+| `GlStateManager` | tracked state, per-draw checks | Oculus owns; не менять |
+| `TileEntityRendererDispatcher` per pass | много state/draw | block-entity batch risk; Oculus shadow |
+| `Entity.getRenderBoundingBox` | возможные аллокации | cache/limit; measure |
+| `ChunkBuilder` per-task objects | futures/tasks/upload map | pool/reuse where ownership clear |
+| `ChunkRenderManager` graph 67k | cull BFS 20k | async/reuse/budget |
+| No index buffers | vertex copy/upload for DYNAMIC | index-buffer R-10 with Oculus |
+
+---
+
+## 5. Инструментация / cleanup debt
+
+- `[CULL]` probe (`ChunkRenderManager:212-247`) — TEMPORARY; убрать вместе с
+  `cullPrepareNanos/search/add`, `lastCullLog`, `usedFallback...`/`usedOcclusion...`,
+  когда cull-фикс проверен.
+- `[DRAW COUNT]` и `statCalls/statCommands/statWindow` в
+  `MultidrawChunkRenderBackend` — TEMPORARY.
+- `[FRAME]`/`FrameProfiler` — постоянный, но проверить стоимость при F3 off.
+- `ChunkGraphCuller.bestNodes` reuse — полезен, не удалять.
+- `SodiumWorldRenderer.lastFogDistance` — мёртвое поле.
+- `ChunkRenderManager` `sortThreshold` локально присваивается 4.0, затем 1.0
+  (`:133-142`); dead store, можно упростить.
+- Untracked JFR/логи/init-скрипты в корне — не коммитить; добавить в
+  `.gitignore`/убрать.
+
+---
+
+## 6. Приоритетный порядок (не план внедрения, а очередь аудита)
+
+1. **A1** `method_15756` — functional bug; сначала сравнить с оригиналом.
+2. **A2** `getVelocity` — убрать аллокации в fluid heavy scenes.
+3. **B1** `getQuads` после cull — крупный worker-выигрыш, проверить моды.
+4. **C3/C1** cull search/add — async/budget; уже есть `[CULL]`.
+5. **B5/B6/B3** pool/map/biome — средние аллокации, JFR после.
+6. **B2/B4/B8** VisGraph/WorldSlice/render-data — только после JFR-стека.
+7. **B9** multidraw кэш — координация с Oculus.
+8. **C2** entity bounding box — измерить; не кэшировать вслепую.
+
+---
+
+## 7. Открытые вопросы
+
+1. `method_15756`: как выглядит оригинал 1.12.2/1.16.5? Какие оси в 3×3×3?
+2. `ClonedChunkSectionCache.release` пустой — by design LRU или забытый pool?
+3. `VisGraph.computeVisibility` виден ли в JFR при загрузке 15k rebuild?
+4. `BlockRenderer` перестановка cull/getQuads — ломает ли модные модели/CTM?
+5. `MeshBufferPool` O(64) — заметен ли при 15k build/load?
+6. `SmoothBiomeColorBlender` 16 вызовов — доля worker-времени на траве?
+7. `SodiumWorldRenderer.isEntityVisible` — сколько `AxisAlignedBB` из него?
+8. Cull `search` 16–23 ms: BFS или GC внутри span? Нужен JFR на спайке.
