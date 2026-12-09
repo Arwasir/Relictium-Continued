@@ -29,6 +29,9 @@ JVM-ключи (`-Xmn`, `MaxGCPauseMillis`, GC-выбор и т.п.). Любой
   остаётся. JVM-тюнинг исключён.
 - **P4 dynamic sort/index buffer:** не начинать, пока cull/present не
   доказаны; static sort не откатывать.
+- **Custom GC / глобальный allocator:** `DEAD (out of scope)`. Relictium —
+  рендерер; Java GC — уровень VM; native/direct пулы уже используются.
+  Профильные memory/GC-моды — отдельные проекты, не встраивать.
 
 ---
 
