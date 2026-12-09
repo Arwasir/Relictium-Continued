@@ -5,6 +5,7 @@ import net.minecraft.client.renderer.GLAllocation;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -22,6 +23,7 @@ public final class MeshBufferPool {
 
     private static final ConcurrentLinkedQueue<ByteBuffer> BUFFERS = new ConcurrentLinkedQueue<>();
     private static final AtomicLong POOLED_BYTES = new AtomicLong();
+    private static final AtomicInteger POOLED_COUNT = new AtomicInteger();
 
     private MeshBufferPool() {
     }
@@ -41,14 +43,20 @@ public final class MeshBufferPool {
                 break;
             }
 
+            // Keep the count in sync with the queue without calling
+            // ConcurrentLinkedQueue.size() (an O(n) traversal) on every mesh.
+            POOLED_COUNT.decrementAndGet();
+
             if (candidate.capacity() < wanted) {
                 BUFFERS.offer(candidate);
+                POOLED_COUNT.incrementAndGet();
                 continue;
             }
 
             if (best == null || candidate.capacity() < best.capacity()) {
                 if (best != null) {
                     BUFFERS.offer(best);
+                    POOLED_COUNT.incrementAndGet();
                 }
 
                 best = candidate;
@@ -56,6 +64,7 @@ public final class MeshBufferPool {
             }
 
             BUFFERS.offer(candidate);
+            POOLED_COUNT.incrementAndGet();
         }
 
         if (best != null) {
@@ -82,7 +91,7 @@ public final class MeshBufferPool {
 
         int capacity = buffer.capacity();
 
-        if (capacity <= 0 || BUFFERS.size() >= MAX_POOLED_BUFFERS) {
+        if (capacity <= 0 || POOLED_COUNT.get() >= MAX_POOLED_BUFFERS) {
             return;
         }
 
@@ -97,6 +106,7 @@ public final class MeshBufferPool {
 
         buffer.clear();
         BUFFERS.offer(buffer);
+        POOLED_COUNT.incrementAndGet();
     }
 
     private static int bucketSize(int length) {

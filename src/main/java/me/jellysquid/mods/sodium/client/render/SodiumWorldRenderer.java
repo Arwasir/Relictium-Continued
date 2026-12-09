@@ -219,7 +219,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         float fogDistance = FogHelper.getFogCutoff();
 
         boolean dirty = x != this.lastCameraX || y != this.lastCameraY ||
-                z != this.lastCameraZ || (double) viewEntity.rotationPitch != this.lastCameraPitch |
+                z != this.lastCameraZ || (double) viewEntity.rotationPitch != this.lastCameraPitch ||
                 (double) viewEntity.rotationYaw != this.lastCameraYaw;
 
         if (dirty) {

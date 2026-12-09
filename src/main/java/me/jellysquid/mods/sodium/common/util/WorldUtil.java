@@ -19,49 +19,61 @@ import repack.joml.Vector3d;
 public class WorldUtil {
 
     public static Vector3d getVelocity(IBlockAccess world, BlockPos pos, IBlockState thizz) {
-        Vector3d velocity = new Vector3d();
-        int decay = getEffectiveFlowDecay(world, pos, thizz);
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(pos);
+        return getVelocity(world, pos, thizz, new Vector3d(), new BlockPos.MutableBlockPos());
+    }
+
+    /**
+     * Allocation-free variant for the chunk-build worker. The caller owns both
+     * scratch objects; this method returns {@code dest} for convenience.
+     */
+    public static Vector3d getVelocity(IBlockAccess world, BlockPos pos, IBlockState thizz,
+                                       Vector3d dest, BlockPos.MutableBlockPos scratch) {
+        dest.zero();
+
+        final int x = pos.getX();
+        final int y = pos.getY();
+        final int z = pos.getZ();
+
+        int decay = getEffectiveFlowDecay(world, scratch.setPos(x, y, z), thizz);
 
         for (EnumFacing dire : DirectionUtil.HORIZONTAL_DIRECTIONS) {
-            int adjX = pos.getX() + dire.getXOffset();
-            int adjZ = pos.getZ() + dire.getZOffset();
-            mutable.setPos(adjX, pos.getY(), adjZ);
+            int adjX = x + dire.getXOffset();
+            int adjZ = z + dire.getZOffset();
 
-            int adjDecay = getEffectiveFlowDecay(world, mutable, thizz);
+            int adjDecay = getEffectiveFlowDecay(world, scratch.setPos(adjX, y, adjZ), thizz);
 
             if (adjDecay < 0) {
-                if (!world.getBlockState(mutable).getMaterial().blocksMovement()) {
-                    adjDecay = getEffectiveFlowDecay(world, mutable.down(), thizz);
+                if (!world.getBlockState(scratch.setPos(adjX, y, adjZ)).getMaterial().blocksMovement()) {
+                    adjDecay = getEffectiveFlowDecay(world, scratch.setPos(adjX, y - 1, adjZ), thizz);
 
                     if (adjDecay >= 0) {
                         adjDecay -= (decay - 8);
-                        velocity = velocity.add((adjX - pos.getX()) * adjDecay, 0, (adjZ - pos.getZ()) * adjDecay);
+                        dest.add((adjX - x) * adjDecay, 0, (adjZ - z) * adjDecay);
                     }
                 }
             } else {
                 adjDecay -= decay;
-                velocity = velocity.add((adjX - pos.getX()) * adjDecay, 0, (adjZ - pos.getZ()) * adjDecay);
+                dest.add((adjX - x) * adjDecay, 0, (adjZ - z) * adjDecay);
             }
         }
 
-        IBlockState state = world.getBlockState(pos);
+        IBlockState state = world.getBlockState(scratch.setPos(x, y, z));
         if (state.getValue(BlockLiquid.LEVEL) >= 8) {
-            if (thizz.isSideSolid(world, pos.north(), EnumFacing.NORTH)
-                    || thizz.isSideSolid(world, pos.south(), EnumFacing.SOUTH)
-                    || thizz.isSideSolid(world, pos.west(), EnumFacing.WEST)
-                    || thizz.isSideSolid(world, pos.east(), EnumFacing.EAST)
-                    || thizz.isSideSolid(world, pos.up().south(), EnumFacing.NORTH)
-                    || thizz.isSideSolid(world, pos.up().west(), EnumFacing.SOUTH)
-                    || thizz.isSideSolid(world, pos.up().west(), EnumFacing.WEST)
-                    || thizz.isSideSolid(world, pos.up().east(), EnumFacing.EAST)) {
-                velocity = velocity.normalize().add(0.0D, -6.0D, 0.0D);
+            if (thizz.isSideSolid(world, scratch.setPos(x, y, z - 1), EnumFacing.NORTH)
+                    || thizz.isSideSolid(world, scratch.setPos(x, y, z + 1), EnumFacing.SOUTH)
+                    || thizz.isSideSolid(world, scratch.setPos(x - 1, y, z), EnumFacing.WEST)
+                    || thizz.isSideSolid(world, scratch.setPos(x + 1, y, z), EnumFacing.EAST)
+                    || thizz.isSideSolid(world, scratch.setPos(x, y + 1, z + 1), EnumFacing.NORTH)
+                    || thizz.isSideSolid(world, scratch.setPos(x - 1, y + 1, z), EnumFacing.SOUTH)
+                    || thizz.isSideSolid(world, scratch.setPos(x - 1, y + 1, z), EnumFacing.WEST)
+                    || thizz.isSideSolid(world, scratch.setPos(x + 1, y + 1, z), EnumFacing.EAST)) {
+                dest.normalize().add(0.0D, -6.0D, 0.0D);
             }
         }
 
-        if (velocity.x == 0 && velocity.y == 0 && velocity.z == 0)
-            return velocity.zero();
-        return velocity.normalize();
+        if (dest.x == 0 && dest.y == 0 && dest.z == 0)
+            return dest.zero();
+        return dest.normalize();
     }
 
     /**

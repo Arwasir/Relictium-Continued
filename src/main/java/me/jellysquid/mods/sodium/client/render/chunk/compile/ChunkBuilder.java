@@ -51,6 +51,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
     private final Deque<ChunkBuildResult<T>> uploadQueue = new ConcurrentLinkedDeque<>();
     private final Deque<Throwable> failureQueue = new ConcurrentLinkedDeque<>();
+    private final Reference2ReferenceLinkedOpenHashMap<ChunkRenderContainer<T>, ChunkBuildResult<T>> uploadFilterMap =
+            new Reference2ReferenceLinkedOpenHashMap<>();
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicInteger activeWorkers = new AtomicInteger();
@@ -179,7 +181,12 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * Prevent sort updates from taking priority over rebuild updates in the upload queue.
      */
     public Iterator<ChunkBuildResult<T>> filterChunkBuilds(Iterator<ChunkBuildResult<T>> uploadIterator) {
-        Reference2ReferenceLinkedOpenHashMap<ChunkRenderContainer<T>, ChunkBuildResult<T>> map = new Reference2ReferenceLinkedOpenHashMap<>();
+        // Reuse the filter map: this runs once per frame that has completed uploads
+        // (up to 24 results), and a fresh map/iterator was pure per-frame garbage.
+        // Only the render thread calls this method and consumes the returned
+        // iterator inside performPendingUploads before the next call.
+        Reference2ReferenceLinkedOpenHashMap<ChunkRenderContainer<T>, ChunkBuildResult<T>> map = this.uploadFilterMap;
+        map.clear();
 
         while (uploadIterator.hasNext()) {
             ChunkBuildResult<T> result = uploadIterator.next();

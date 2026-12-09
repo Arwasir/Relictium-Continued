@@ -55,6 +55,7 @@ public class FluidRenderer {
 
     private final QuadLightData quadLightData = new QuadLightData();
     private final int[] quadColors = new int[4];
+    private final Vector3d velocityScratch = new Vector3d();
 
     private final EmbeddiumFluidSpriteCache fluidSpriteCache = new EmbeddiumFluidSpriteCache();
 
@@ -164,7 +165,7 @@ public class FluidRenderer {
             h3 -= 0.001F;
             h4 -= 0.001F;
 
-            Vector3d velocity = WorldUtil.getVelocity(world, pos, fluidState);
+            Vector3d velocity = WorldUtil.getVelocity(world, pos, fluidState, this.velocityScratch, this.scratchPos);
 
             TextureAtlasSprite sprite;
             ModelQuadFacing facing;
