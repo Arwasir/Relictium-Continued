@@ -52,6 +52,17 @@ benchmark and cannot be attributed to the safe fixes. Comparable full-scene
 windows are 2.4-3.3 ms; cull spikes remain `search=10-19 ms` and
 `add=11-29 ms` on ~20-26k candidates. Do not quote 1121 as a general gain.
 
+**Weather observation 22:16 (`unverified`):** screenshot 631 fps with
+`C: 17/67600` (snow/rain visible). The 5-second `[FRAME]` windows are
+3.0-3.4 ms, `render=0.70-0.85`, `draw setup=0.48-0.60`, `cull=0`,
+`particles=0.01`, `other=2.0-2.3`; the HUD 631 is an instantaneous sample.
+`[HITCH]` at 22:16:33/35 has `present=34.60/18.81`, not cull/chunk work.
+This points at the vanilla weather/present/other path, not Relictium chunk
+work. **A/B:** same position/pose, `/weather clear` vs rain/snow, record
+`[FRAME] avg/max`, `present`, `other`, `C`, and `[HITCH]`. Do not modify the
+weather path until that A/B shows a reproducible delta; it is outside
+Relictium's chunk renderer.
+
 **Не внедрено и почему:**
 
 - `BlockRenderer` cull/getQuads — `DEAD (as a safe parity fix)`: ванильный
