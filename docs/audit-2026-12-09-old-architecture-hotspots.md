@@ -45,6 +45,13 @@ backup `.bak-20261209-2134`. Клиент не запускался; всё ни
 | Dirty-check | `SodiumWorldRenderer.java` | `|` → `||`; short-circuit | `lastFogDistance` всё ещё мёртвое поле (не удалял) |
 | Fluid velocity scratch | `WorldUtil.java`, `FluidRenderer.java` | новый overload `getVelocity(..., Vector3d dest, MutableBlockPos scratch)`; `FluidRenderer` использует `velocityScratch`/`scratchPos`; `pos.north()/south()/up()` заменены на `setPos` | старый overload сохраняет аллокации для внешних вызовов; клиентский тест не проводился |
 
+**Run 22:03–22:15 (jar 1,344,709):** no errors. The 1121 fps screenshot is a
+sky/empty frame with `C: 10/67600`: `[FRAME] avg=0.90-0.93 ms`, `render=0.07`,
+`draw setup=0.05`, `present=0.15`, `other=0.68`. It is **not** a full-scene
+benchmark and cannot be attributed to the safe fixes. Comparable full-scene
+windows are 2.4-3.3 ms; cull spikes remain `search=10-19 ms` and
+`add=11-29 ms` on ~20-26k candidates. Do not quote 1121 as a general gain.
+
 **Не внедрено и почему:**
 
 - `BlockRenderer` cull/getQuads — `DEAD (as a safe parity fix)`: ванильный
