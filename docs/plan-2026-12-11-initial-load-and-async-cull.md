@@ -226,3 +226,42 @@ copy-on-write графом и отдельным shadow-слотом; тольк
   `[CULL] search` всё ещё >5 ms, следующий срез — copy-on-write async с
   отдельным shadow-слотом и проверкой `MixinChunkGraphCuller`/
   `ShadowRenderer` контракта.
+
+---
+
+## 9. Прогон 19:57–20:27 (jar 1,346,064) — результат
+
+- Новый jar загружен: в `[CULL]` есть `candidates=`; Mixin/GL/crash-ошибок
+  нет.
+- **P1.2 uploads — `verified 2026-12-11` по логу:** `[FRAME] uploads=0.17–0.20
+  ms`; спайк 21.29 ms исчез.
+- **P1.1 fog-gate:** вход в Nether — `[QUEUE] rebuild=0/1/2`; очередь
+  проходит мгновенно, как и ожидалось. `rebuild=8503` в 20:27:11 — это
+  возврат/переход, не вход.
+- **P0.2 renderable — insufficient в полном Nether:** почти все секции
+  непустые, поэтому `visible≈candidates` (25–27k). `[CULL] 20:26:45
+  add=28.24 ms visible=27352 rendered=356`.
+- **P0.1 fast AABB — работает:** на том же кадре `search=1.84 ms`, BFS больше
+  не главный.
+- Остальные спайки: `tick=39.82 ms` (20:26:11), `other=77.06 ms` (вход в
+  Nether), `cull=100.41 ms` (20:27:12; природа не доказана — возможен GC),
+  server `Can't keep up! 8122 ms behind`. Это worldgen/tick/GC, не очередь.
+- Heap 935 → 4784 MiB; direct pool ~212 MiB; `gc.log` отсутствует.
+
+Вывод: fog-gate и uploads сработали; оставшийся renderer-side hotspot —
+`add` по 27k секций за туманом. Добавлен fog-фильтр в
+`ChunkGraphCuller.computeVisible`.
+
+## 10. Срез 2026-12-11b: fog-filtered cull list (`compiled only`, deployed)
+
+- `ChunkCuller.setFogCulling(enabled, cutoffSq)`; `ChunkGraphCuller` фильтрует
+  `renderableIds` по тому же XZ fog-plane, что `ChunkRenderManager.addChunk`
+  (центр секции, `< cutoff`); `isSectionVisible`/`lastVisibleFrame` по-прежнему
+  размечают все посещённые узлы. `computeVisible`/`isSectionVisible`
+  сигнатуры не менялись; Oculus mixer не затрагивается.
+- Jar `relictium-1.2.0.jar` **1 346 438 B**, SHA-256
+  `C1178B6AF9FAE0CC2FB124D928E6B2E2CC3AE372FEEC0F2FD536656E1E84EE8C`;
+  backup `.bak-20261211-2032`; статус `compiled only` до повторного прогона.
+- Acceptance: `[CULL] add` на ~27k кандидатах падает до ~1 ms; `visible`
+  ≈ rendered + rebuild/sort внутри тумана. Если `cull=100 ms` остаётся при
+  малом `visible`, это GC/пауза, а не add.

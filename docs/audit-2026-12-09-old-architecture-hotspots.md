@@ -168,6 +168,32 @@ render list на render thread. Сначала измеряется H3 (fast AAB
 Gradle 8.5 + кэшированный RFG 1.3.26 через untracked init-скрипты. В
 `build.gradle`/`gradle.properties` изменений нет.
 
+**Run 19:57–20:27 (jar 1,346,064) — `verified 2026-12-11` по логу:**
+
+- Новый jar загружен (`[CULL] candidates=`), Mixin/GL/crash-ошибок нет.
+- Uploads: `[FRAME] uploads=0.17–0.20 ms`; спайк 21.29 ms исчез —
+  адаптивный бюджет работает.
+- Nether entry: `[QUEUE] rebuild=0/1/2`, очередь проходит мгновенно;
+  `rebuild=8503` в 20:27:11 — возврат/переход, не вход.
+- В полном Nether `visible≈candidates` (25–27k): почти все секции непустые,
+  renderable-фильтр не режет. `[CULL] 20:26:45 add=28.24 ms`, rendered=356.
+- Fast AABB: `search=1.84 ms` на том же кадре — BFS больше не главный.
+- Остальные спайки: `tick=39.82 ms`, `other=77.06 ms` на входе в Nether,
+  `cull=100.41 ms` в 20:27:12 (возможен GC), server
+  `Can't keep up! 8122 ms behind`. Heap 935→4784 MiB; gc.log нет.
+
+## 0.4. Срез 2026-12-11b: fog-filtered cull list (`compiled only`, deployed)
+
+`ChunkCuller.setFogCulling(enabled, cutoffSq)`; `ChunkGraphCuller` не отдаёт в
+`renderableIds` узлы за XZ fog-plane (центр секции, `< cutoff`), тем же
+условием, что `ChunkRenderManager.addChunk`. BFS по-прежнему размечает все
+узлы (`isSectionVisible`/`lastVisibleFrame`), сигнатуры `computeVisible`/
+`isSectionVisible` не менялись.
+
+Jar **1 346 438 B**, SHA-256
+`C1178B6AF9FAE0CC2FB124D928E6B2E2CC3AE372FEEC0F2FD536656E1E84EE8C`,
+backup `.bak-20261211-2032`. `compiled only` до прогона.
+
 ---
 
 ## 1. Корректность / возможные баги
