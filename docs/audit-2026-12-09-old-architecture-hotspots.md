@@ -194,6 +194,24 @@ Jar **1 346 438 B**, SHA-256
 `C1178B6AF9FAE0CC2FB124D928E6B2E2CC3AE372FEEC0F2FD536656E1E84EE8C`,
 backup `.bak-20261211-2032`. `compiled only` до прогона.
 
+**Run 20:42–20:47 (jar 1,346,438) — `verified 2026-12-11`:**
+
+- Fog-фильтр работает: `[CULL] 20:45:32 visible=206 candidates=15844
+  rendered=195 add=0.06 ms`; 20:43:58 visible=5300/26406; 20:44:37
+  visible=3706/23473. `add` 0.06–2.04 ms.
+- Steady Nether: `[FRAME] 20:43:25 avg=2.91 ms`, `20:45:45 avg=3.41 ms`;
+  спайки 4–10/10–20/20+ = 305/97/7 и 424/35/13. F3 94–128 fps — мгновенное
+  значение после спайка.
+- `search`-спайки GC-коррелированы: 20:44:37 search=17.57 при GC real=10 ms /
+  STW=15.1; 20:45:32 search=25.55 при GC real=20 ms / STW=23.8. **`DEAD:
+  async BFS для search-спайков`** — это GC, не BFS.
+- `present` 30–78 ms **не** GC-коррелирован: 20:43:17 present=78.05 STW=0.1;
+  20:44:00 present=43.79 STW=0.1; 20:44:35/40 present=30.78/31.74 STW=0.1–0.2.
+  Доминирующая фаза >20 ms кадров — P3 (GPU/driver/compositor/измеритель).
+- `other=94.32` в 20:44:50 — перезагрузка измерения; `tick=31.03` в 20:45:05;
+  server `Can't keep up! 2916 ms`. Крупнейшие GC 80 ms (20:42:53/20:44:54),
+  70 ms (20:45:47), 60 ms (20:45:44) — вокруг Nether load/reload.
+
 ---
 
 ## 1. Корректность / возможные баги

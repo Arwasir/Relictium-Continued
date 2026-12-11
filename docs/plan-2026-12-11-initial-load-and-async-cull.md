@@ -265,3 +265,30 @@ copy-on-write графом и отдельным shadow-слотом; тольк
 - Acceptance: `[CULL] add` на ~27k кандидатах падает до ~1 ms; `visible`
   ≈ rendered + rebuild/sort внутри тумана. Если `cull=100 ms` остаётся при
   малом `visible`, это GC/пауза, а не add.
+
+## 11. Прогон 20:42–20:47 (jar 1,346,438) — GC/present separation
+
+- **Fog-фильтр работает:** `[CULL] 20:45:32 visible=206 candidates=15844
+  rendered=195 add=0.06 ms`; `20:43:58 visible=5300 candidates=26406
+  rendered=4032`; `20:44:37 visible=3706 candidates=23473 rendered=3458`.
+  `add` — 0.06–2.04 ms.
+- **Steady Nether `[FRAME]`:** `20:43:25 avg=2.91 ms max=101.27`;
+  `20:45:45 avg=3.41 ms max=94.06`. Спайки 4–10/10–20/20+ ms:
+  305/97/7 и 424/35/13. F3 94–128 fps — мгновенное значение после спайка;
+  5-секундное среднее 293–343 fps.
+- **`search`-спайки — GC:** `20:44:37 search=17.57 ms` при GC real=10 ms /
+  STW=15.1 ms; `20:45:32 search=25.55 ms` при GC real=20 ms / STW=23.8 ms.
+  `add` при этом мал. Fast AABB работает; **`DEAD: async BFS для устранения
+  search-спайков`** — они GC-коррелированы, не CPU BFS.
+- **`present` 30–78 ms — не GC:** `20:43:17 present=78.05` при STW=0.1 ms;
+  `20:44:00 present=43.79` STW=0.1; `20:44:35/40 present=30.78/31.74`
+  STW=0.1–0.2. Это доминирующая фаза игровых >20 ms кадров — P3.
+- `other=94.32 ms` в 20:44:50 — перезагрузка измерения; `tick=31.03 ms` в
+  20:45:05; server `Can't keep up! 2916 ms behind` — worldgen/server.
+- Крупнейшие GC: 80 ms в 20:42:53/20:44:54, 70 ms в 20:45:47, 60 ms в
+  20:45:44 — вокруг загрузки/перезагрузки Nether. G1 уже с
+  `MaxGCPauseMillis=50`; кастомный GC/JVM-ключи — вне продукта.
+- **Контрольный прогон P3:** 60 с в Nether с **закрытым F3** и без
+  скриншотов. Если `present`-спайки исчезают — это был измеритель/снимок
+  экрана; если остаются — добавить GPU-таймер (`GL_TIME_ELAPSED`) или
+  Nsight и отделить GPU от driver/compositor.
