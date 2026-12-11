@@ -220,8 +220,8 @@ copy-on-write графом и отдельным shadow-слотом; тольк
   1.3.26 через untracked init-скрипты `src/main/java/.rfg-init.gradle` и
   `empty-draws-local.init.gradle`. Изменений `build.gradle`/`gradle.properties`
   в срезе нет.
-- Runtime status: `compiled only` до прогона Nether + movement. Собирать
-  `[FRAME]`, `[HITCH]`, `[CULL]`, `[QUEUE]`; acceptance — §5.
+- Runtime status: `verified 2026-12-11` по прогонам 19:57–20:57; см. §9–12.
+  Собирать `[FRAME]`, `[HITCH]`, `[CULL]`, `[QUEUE]`; acceptance — §5.
 - Async BFS остаётся отложенным: fast AABB — первая проверка H3. Если
   `[CULL] search` всё ещё >5 ms, следующий срез — copy-on-write async с
   отдельным shadow-слотом и проверкой `MixinChunkGraphCuller`/
@@ -261,7 +261,9 @@ copy-on-write графом и отдельным shadow-слотом; тольк
   сигнатуры не менялись; Oculus mixer не затрагивается.
 - Jar `relictium-1.2.0.jar` **1 346 438 B**, SHA-256
   `C1178B6AF9FAE0CC2FB124D928E6B2E2CC3AE372FEEC0F2FD536656E1E84EE8C`;
-  backup `.bak-20261211-2032`; статус `compiled only` до повторного прогона.
+  backup `.bak-20261211-2032`; **`verified 2026-12-11`**: Nether
+  `visible=206/335` против `candidates=15844/26169`, `add=0.06–0.10 ms`
+  (см. §11–12).
 - Acceptance: `[CULL] add` на ~27k кандидатах падает до ~1 ms; `visible`
   ≈ rendered + rebuild/sort внутри тумана. Если `cull=100 ms` остаётся при
   малом `visible`, это GC/пауза, а не add.
@@ -292,3 +294,32 @@ copy-on-write графом и отдельным shadow-слотом; тольк
   скриншотов. Если `present`-спайки исчезают — это был измеритель/снимок
   экрана; если остаются — добавить GPU-таймер (`GL_TIME_ELAPSED`) или
   Nsight и отделить GPU от driver/compositor.
+
+## 12. Контрольный прогон 20:55–20:57 (та же сессия) — present снят
+
+- Nether #2: 20:55:12–20:56:05; Nether #3: 20:56:50–20:57:47 (paused).
+- **`present`-спайки исчезли:** `present ≤1.49 ms` во всех новых Nether-окнах
+  против 78.05/43.79/31.74/30.78 ms ранее. Это **не chunk renderer**;
+  вероятная причина — F3-график/оверлей или снимок экрана (один скриншот
+  20:55:09 всё же был, но вне Nether-окон). `present` в P3 закрыт как
+  измеритель/оверлей, не рендерер.
+- Fog-фильтр: `[CULL] 20:55:44 visible=335 candidates=26169 add=0.10 ms`;
+  очередь в Nether #3 почти всегда `rebuild=0`. В 20:55:59 был load-всплеск
+  `rebuild=10135` + server `Can't keep up! 2368 ms behind`.
+- Оставшиеся 20+ ms спайки — **GC/worldgen/tick**, не cull:
+  - `20:56:30 draw setup=47.46 ms` ↔ GC 40 ms (20:56:30.558);
+  - `20:57:46 add=74.71 ms` ↔ GC 70 ms (20:57:46.804) + `Saving and pausing
+    game` 20:57:47; `visible=2255`, add сам по себе мал;
+  - `20:55:59 search=87.08 ms` при server `Can't keep up!` и
+    `rebuild=10135`; `20:57:05 frame=126.9` при `tick=38.42` и GC 80 ms.
+- Steady Nether #3 `[FRAME]`: `avg=1.84–3.68 ms` (272–543 fps) в тихих
+  окнах; 20+ ms спайки — загрузка/GC. 4–10/10–20/20+ counts остаются
+  высокими, но это build/world/GC, не draw path.
+- GC по минутам: 20:47–20:54 — 1–3 GC/мин (max 20–30 ms); 20:55–20:57 —
+  8–12 GC/мин (max 100/80/70 ms). Это загрузка Nether/чанков; G1
+  `MaxGCPauseMillis=50` превышается на load; кастомный GC/JVM-ключи — вне
+  продукта.
+- **Вывод:** renderer-side cull/queue/upload закрыты; target 400 fps
+  достигается в тихих окнах. Остаточные stutter'ы — integrated server/
+  worldgen и GC на загрузке; без смены JVM/GC или предгенерации мира их
+  нельзя убрать клиентским рендерером.

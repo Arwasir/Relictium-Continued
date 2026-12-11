@@ -192,7 +192,8 @@ Gradle 8.5 + кэшированный RFG 1.3.26 через untracked init-ск�
 
 Jar **1 346 438 B**, SHA-256
 `C1178B6AF9FAE0CC2FB124D928E6B2E2CC3AE372FEEC0F2FD536656E1E84EE8C`,
-backup `.bak-20261211-2032`. `compiled only` до прогона.
+backup `.bak-20261211-2032`. **`verified 2026-12-11`:** Nether
+`visible=206/335` против `candidates=15844/26169`, `add=0.06–0.10 ms`.
 
 **Run 20:42–20:47 (jar 1,346,438) — `verified 2026-12-11`:**
 
@@ -211,6 +212,26 @@ backup `.bak-20261211-2032`. `compiled only` до прогона.
 - `other=94.32` в 20:44:50 — перезагрузка измерения; `tick=31.03` в 20:45:05;
   server `Can't keep up! 2916 ms`. Крупнейшие GC 80 ms (20:42:53/20:44:54),
   70 ms (20:45:47), 60 ms (20:45:44) — вокруг Nether load/reload.
+
+**Контроль 20:55–20:57 (та же сессия) — `verified 2026-12-11`:**
+
+- Nether #2 20:55:12–20:56:05; Nether #3 20:56:50–20:57:47.
+- **`present` 30–78 ms исчез:** `present ≤1.49 ms` во всех новых Nether-окнах.
+  Это не chunk renderer; вероятно F3-оверлей/снимок экрана. P3-present
+  закрыт как измеритель/оверлей.
+- Fog-фильтр: `[CULL] 20:55:44 visible=335 candidates=26169 add=0.10 ms`;
+  очередь в Nether #3 почти 0; load-всплеск 20:55:59 `rebuild=10135` +
+  server `Can't keep up! 2368 ms`.
+- Оставшиеся 20+ ms спайки GC/worldgen/tick, не cull:
+  - 20:56:30 `draw setup=47.46` ↔ GC 40 ms;
+  - 20:57:46 `add=74.71` ↔ GC 70 ms + `Saving and pausing game`;
+  - 20:55:59 `search=87.08` при `Can't keep up!`/`rebuild=10135`;
+  - 20:57:05 `frame=126.9` при `tick=38.42` и GC 80 ms.
+- Steady Nether #3 `[FRAME] avg=1.84–3.68 ms` (272–543 fps). GC по минутам:
+  20:47–20:54 — 1–3 GC/мин; 20:55–20:57 — 8–12 GC/мин (max 100/80/70 ms).
+  G1 `MaxGCPauseMillis=50` превышается на load; кастомный GC — вне продукта.
+- **Вывод:** renderer-side cull/queue/upload закрыты; 400 fps достигается в
+  тихих окнах; остаточные stutter'ы — worldgen/GC на загрузке.
 
 ---
 
