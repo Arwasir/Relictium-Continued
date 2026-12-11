@@ -130,6 +130,44 @@ sorting, draw; GC — платформа/отдельные моды.
 
 ---
 
+## 0.3. Срез 2026-12-11: initial load, fog-gate, adaptive uploads, fast AABB, renderable list (`compiled only`, deployed)
+
+Jar `relictium-1.2.0.jar` **1 346 064 B**, SHA-256
+`237F26A08965BAC94BF5B90B74392135F24242F38C8931B686580630386C9F39`,
+backup `.bak-20261211-1947`. `compileJava` + `reobfJar` SUCCESS; клиент не
+запускался, поэтому всё ниже — `compiled only`, не `verified`.
+
+| Изменение | Файл | Что сделано | Ожидаемое доказательство |
+| --- | --- | --- | --- |
+| Fog-gate до очереди | `ChunkRenderManager.addChunk` | проверка `fogRenderCutoff` поднята до `needsRebuild`/`shouldRebuildForTranslucents`; секции за туманом не ребилдятся и не сортируются, пока не войдут в радиус | `[QUEUE] rebuild` в Nether падает с 7 296/10 918 до сотен; `[FRAME] update/uploads` ниже |
+| Adaptive uploads | `ChunkBuilder.performPendingUploads` | бюджет 4, цель 3 ms; при превышении масштабируется вниз, иначе +1, потолок 24 | `[HITCH] uploads` не >5 ms; загрузка не дольше ~1.5× |
+| Fast AABB | `MixinFrustum.fastAabbTest` | точный тест положительного угла по 6 плоскостям вместо 8-углового vanilla `isBoxInFrustum`; для не-`Frustum` подклассов — fallback на виртуальный метод | `[CULL] search` на 20–26k падает в 2–4× |
+| Renderable list | `ChunkGraphNode`, `ChunkCuller`, `ChunkGraphCuller`, `ChunkRenderManager` | узел хранит `renderable`; `computeVisible` возвращает только draw/rebuild/sort-секции, `isSectionVisible`/`lastVisibleFrame` по-прежнему для всех | `[CULL] add` падает на кадрах с `rebuild=0`; в логе `visible` (renderable) vs `candidates` (весь BFS) |
+
+**Доказательство необходимости (verified по логу 22:03–22:21):**
+
+- `[HITCH] 22:04:38 update=24.50 uploads=21.29` — 24 upload'а за кадр.
+- `[CULL] 22:05:06 add=10.99 visible=21 160 rendered=3 179`, при
+  `[QUEUE] rebuild=0`: `add` тратит время на пустые секции.
+- `[CULL] 22:06:12 search=10.41 visible=23 939 rendered=3 920`.
+- `[QUEUE] 22:04:28 rebuild=7 296`, `22:04:43 rebuild=10 918`; fog occlusion
+  включён, Nether EXP2. Число `19593` в текущем логе/docs не найдено — не
+  использовать как факт.
+
+**Async BFS не внедрялся.** Причины — контракт Oculus, а не оценка «сложно»:
+`MixinChunkGraphCuller` инжектится в `computeVisible` RETURN и читает готовый
+список; `ShadowRenderer` полагается на синхронную разметку `lastVisibleFrame`
+с disjoint frame-диапазоном (`| 0x40000000`); `MixinChunkRenderManager`
+свопит render lists между проходами. Modern Sodium тоже оставляет построение
+render list на render thread. Сначала измеряется H3 (fast AABB); async —
+отдельный срез с copy-on-write графом и shadow-слотом.
+
+**Build environment:** RFG 1.4.1 не резолвился (offline); локальная сборка —
+Gradle 8.5 + кэшированный RFG 1.3.26 через untracked init-скрипты. В
+`build.gradle`/`gradle.properties` изменений нет.
+
+---
+
 ## 1. Корректность / возможные баги
 
 ### A1. `WorldUtil.method_15756` не проверяет соседей (P0, `parsed only`)
