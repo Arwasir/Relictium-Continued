@@ -9,6 +9,7 @@ public interface ChunkCuller {
     IntArrayList computeVisible(Vec3d cameraPos, FrustumExtended frustum, int frame, boolean spectator);
 
     void onSectionStateChanged(int x, int y, int z, SetVisibility occlusionData);
+    void onSectionRenderStateChanged(int x, int y, int z, boolean renderable);
     void onSectionLoaded(int x, int y, int z, int id);
     void onSectionUnloaded(int x, int y, int z);
 

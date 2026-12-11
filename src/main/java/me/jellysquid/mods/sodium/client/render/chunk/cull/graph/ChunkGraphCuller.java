@@ -30,6 +30,7 @@ public class ChunkGraphCuller implements ChunkCuller {
 
     private final ChunkGraphIterationQueue visible = new ChunkGraphIterationQueue();
     private final ObjectArrayList<ChunkGraphNode> bestNodes = new ObjectArrayList<>();
+    private final IntArrayList renderableIds = new IntArrayList(8192);
     private final World world;
     private final int renderDistance;
 
@@ -38,6 +39,12 @@ public class ChunkGraphCuller implements ChunkCuller {
 
     private int activeFrame = 0;
     private int centerChunkX, centerChunkY, centerChunkZ;
+
+    /**
+     * Number of nodes visited by the last BFS, including empty sections without a pending
+     * rebuild. {@link #computeVisible} returns only the renderable subset.
+     */
+    private int lastCandidateCount;
 
     // TEMPORARY diagnostics for [CULL]; no behavior change.
     private boolean lastSearchUsedFallback;
@@ -59,6 +66,10 @@ public class ChunkGraphCuller implements ChunkCuller {
 
     public boolean usedOcclusionCullingInLastSearch() {
         return this.lastSearchOcclusionCulling;
+    }
+
+    public int getLastCandidateCount() {
+        return this.lastCandidateCount;
     }
 
     @Override
@@ -106,7 +117,9 @@ public class ChunkGraphCuller implements ChunkCuller {
             }
         }
 
-        return this.visible.getOrderedIdList();
+        this.lastCandidateCount = this.visible.size();
+
+        return this.renderableIds;
     }
 
     private boolean isWithinRenderDistance(ChunkGraphNode adj) {
@@ -122,6 +135,7 @@ public class ChunkGraphCuller implements ChunkCuller {
         this.useOcclusionCulling = Minecraft.getMinecraft().renderChunksMany;
 
         this.visible.clear();
+        this.renderableIds.clear();
         this.lastSearchUsedFallback = false;
         this.lastFallbackCount = 0;
 
@@ -148,6 +162,10 @@ public class ChunkGraphCuller implements ChunkCuller {
             }
 
             this.visible.add(rootNode);
+
+            if (rootNode.isRenderable()) {
+                this.renderableIds.add(rootNode.getId());
+            }
         } else {
             chunkY = MathHelper.clamp(chunkY, 0, 15);
             this.lastSearchUsedFallback = true;
@@ -175,6 +193,10 @@ public class ChunkGraphCuller implements ChunkCuller {
 
             for (ChunkGraphNode node : bestNodes) {
                 this.visible.add(node);
+
+                if (node.isRenderable()) {
+                    this.renderableIds.add(node.getId());
+                }
             }
         }
 
@@ -197,6 +219,10 @@ public class ChunkGraphCuller implements ChunkCuller {
         node.updateCullingState(inbound, (short) parentalData);
 
         this.visible.add(node);
+
+        if (node.isRenderable()) {
+            this.renderableIds.add(node.getId());
+        }
     }
 
     private void connectNeighborNodes(ChunkGraphNode node) {
@@ -237,6 +263,15 @@ public class ChunkGraphCuller implements ChunkCuller {
 
         if (node != null) {
             node.setOcclusionData(occlusionData);
+        }
+    }
+
+    @Override
+    public void onSectionRenderStateChanged(int x, int y, int z, boolean renderable) {
+        ChunkGraphNode node = this.getNode(x, y, z);
+
+        if (node != null) {
+            node.setRenderable(renderable);
         }
     }
 

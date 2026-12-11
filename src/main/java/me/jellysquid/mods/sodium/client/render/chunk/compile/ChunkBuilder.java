@@ -207,6 +207,17 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
     public static final int MAX_UPLOADS_PER_FRAME = 24;
 
+    private static final int INITIAL_UPLOAD_BUDGET = 4;
+    private static final long UPLOAD_BUDGET_NANOS = 3_000_000L;
+
+    /**
+     * How many results the next upload batch may drain. This is feedback-controlled from the
+     * measured duration of the previous batch: a single batch of 24 large meshes was measured
+     * at 21.29 ms in the Nether load, while the render thread itself only needs a few results
+     * per frame to keep the workers busy.
+     */
+    private int uploadBudget = INITIAL_UPLOAD_BUDGET;
+
     /**
      * Processes a bounded number of pending build task uploads using the chunk render backend.
      * A loading burst can produce thousands of completed meshes; draining all of them in one
@@ -217,8 +228,21 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             return false;
         }
 
+        long start = System.nanoTime();
+
         this.backend.upload(RenderDevice.INSTANCE.createCommandList(),
-                filterChunkBuilds(new DequeDrain<>(this.uploadQueue, MAX_UPLOADS_PER_FRAME)));
+                filterChunkBuilds(new DequeDrain<>(this.uploadQueue, this.uploadBudget)));
+
+        long elapsed = System.nanoTime() - start;
+
+        // Scale the next batch down to the target, or grow it slowly while uploads are cheap.
+        // The FIFO order and the upload-filter semantics are unchanged.
+        if (elapsed > UPLOAD_BUDGET_NANOS) {
+            long scaled = (long) this.uploadBudget * UPLOAD_BUDGET_NANOS / elapsed;
+            this.uploadBudget = (int) Math.max(1L, Math.min(MAX_UPLOADS_PER_FRAME, scaled));
+        } else {
+            this.uploadBudget = Math.min(MAX_UPLOADS_PER_FRAME, this.uploadBudget + 1);
+        }
 
         return true;
     }

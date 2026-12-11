@@ -102,6 +102,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private boolean dirty;
 
     private int visibleChunkCount;
+    private int cullCandidateCount;
 
     private boolean useFogCulling;
     private double fogRenderCutoff;
@@ -194,6 +195,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         this.cullVisibleCount = list.size();
 
+        if (this.culler instanceof ChunkGraphCuller) {
+            this.cullCandidateCount = ((ChunkGraphCuller) this.culler).getLastCandidateCount();
+        } else {
+            this.cullCandidateCount = this.cullVisibleCount;
+        }
+
         IntIterator it = list.iterator();
 
         long addStart = FrameProfiler.begin();
@@ -240,9 +247,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             occlusion = graphCuller.usedOcclusionCullingInLastSearch();
         }
 
-        Relictium.logger().info("[CULL] total={}ms prepare={}ms search={}ms add={}ms visible={} rendered={} occlusion={} fallback={} fallbackCount={}",
+        Relictium.logger().info("[CULL] total={}ms prepare={}ms search={}ms add={}ms visible={} candidates={} rendered={} occlusion={} fallback={} fallbackCount={}",
                 totalNanos / 1.0e6, this.cullPrepareNanos / 1.0e6, this.cullSearchNanos / 1.0e6,
-                this.cullAddNanos / 1.0e6, this.cullVisibleCount, this.visibleChunkCount,
+                this.cullAddNanos / 1.0e6, this.cullVisibleCount, this.cullCandidateCount, this.visibleChunkCount,
                 occlusion, fallback, fallbackCount);
     }
 
@@ -252,6 +259,14 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         // fog / render-list work; a section that still needs a rebuild must pass
         // through so it can be queued.
         if (render.isEmpty() && !render.needsRebuild()) {
+            return;
+        }
+
+        // Sections beyond the fog plane never contribute a draw. Do not spend a rebuild or a
+        // sort on them: they stay marked and are queued when the camera brings them inside the
+        // fog range. In the Nether the EXP2 fog is short, so this removes most of the initial
+        // rebuild queue without changing what is rendered.
+        if (this.useFogCulling && render.getSquaredDistanceXZ(this.cameraX, this.cameraZ) >= this.fogRenderCutoff) {
             return;
         }
 
@@ -272,10 +287,6 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             render.setSortQueued(true);
             render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
             this.sortQueue.enqueue(render);
-        }
-
-        if (this.useFogCulling && render.getSquaredDistanceXZ(this.cameraX, this.cameraZ) >= this.fogRenderCutoff) {
-            return;
         }
 
         if (!render.isEmpty()) {
@@ -446,6 +457,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             column.setRender(y, render);
 
             this.culler.onSectionLoaded(x, y, z, render.getId());
+            this.culler.onSectionRenderStateChanged(x, y, z, render.needsRebuild() || !render.isEmpty());
         }
     }
 
@@ -748,7 +760,13 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             // rebuilt. Computation of occlusion data needs to be isolated from chunk rebuilds for that to be feasible.
             //
             // TODO: Avoid rebuilding chunks that aren't visible to the player
-            if (render.scheduleRebuild(important) && render.canRebuild()) {
+            boolean changed = render.scheduleRebuild(important);
+
+            if (changed) {
+                this.culler.onSectionRenderStateChanged(x, y, z, true);
+            }
+
+            if (changed && render.canRebuild()) {
                 render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
 
                 (render.needsImportantRebuild() ? this.importantRebuildQueue : this.rebuildQueue)
@@ -771,5 +789,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void onChunkRenderUpdates(int x, int y, int z, ChunkRenderData data) {
         this.culler.onSectionStateChanged(x, y, z, data.getOcclusionData());
+
+        ChunkRenderContainer<T> render = this.getRender(x, y, z);
+        this.culler.onSectionRenderStateChanged(x, y, z, !data.isEmpty() || (render != null && render.needsRebuild()));
     }
 }

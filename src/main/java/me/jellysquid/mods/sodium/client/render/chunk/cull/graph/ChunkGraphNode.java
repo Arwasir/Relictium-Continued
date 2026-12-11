@@ -31,6 +31,14 @@ public class ChunkGraphNode {
     private long visibilityData;
     private short cullingState;
 
+    /**
+     * True when this section has something the render-list pass must process: draw data, a pending
+     * rebuild, or a pending translucency sort. Empty sections without one of those are still
+     * traversed by the BFS (their visibility data is needed), but are not returned to
+     * {@link me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderManager#iterateChunks}.
+     */
+    private boolean renderable;
+
     public ChunkGraphNode(int chunkX, int chunkY, int chunkZ, int id) {
         this.chunkX = chunkX;
         this.chunkY = chunkY;
@@ -69,6 +77,14 @@ public class ChunkGraphNode {
 
     public int getLastVisibleFrame() {
         return this.lastVisibleFrame;
+    }
+
+    public boolean isRenderable() {
+        return this.renderable;
+    }
+
+    public void setRenderable(boolean renderable) {
+        this.renderable = renderable;
     }
 
     public int getChunkX() {
