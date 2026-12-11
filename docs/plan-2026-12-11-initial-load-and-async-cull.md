@@ -69,7 +69,7 @@
 
 | Гипотеза | Confirm | Kill |
 | --- | --- | --- |
-| H1. В Nether fog-cutoff ~25–40 блоков, но rebuild ставятся в очередь за туманом | `[QUEUE] rebuild` после фикса падает до сотен; `[FRAME] update`/`uploads` падают | fog cutoff = 0 или очередь не изменилась — тогда fog не при чём |
+| H1. В Nether fog-cutoff ~96 блоков (LINEAR + `doesXZShowFog`), но rebuild ставятся в очередь за туманом | `[QUEUE] rebuild` после фикса заметно падает; `[FRAME] update`/`uploads` падают | fog cutoff = 0 или очередь не изменилась — тогда fog не при чём |
 | H2. 24 upload'а за кадр дают 21 ms спайк | адаптивный бюджет 3 ms убирает `[HITCH] uploads > 5 ms` | uploads остаются >10 ms — виноват backend/GC, не бюджет |
 | H3. 8-угловой vanilla frustum test — горячая точка BFS | `[CULL] search` падает в 2–4× при том же `visible` | search не меняется — BFS упирается в обход объектов |
 | H4. `add` тратит время на пустые секции | `[CULL] add` падает на кадрах с `rebuild=0`; `visible` (renderable) ≈ `rendered` | add не меняется — дорог enqueue/GC |
@@ -85,8 +85,10 @@
 `getSquaredDistanceXZ >= fogRenderCutoff` поднять **до** ветки
 `needsRebuild`/`shouldRebuildForTranslucents`. Секция за туманом сейчас не
 рисуется (проверка стоит перед render-list), но всё равно ребилдится и
-upload'ится. В Nether (EXP2, density 0.1 → cutoff ≈ 25 + 12 блоков) это
-основная часть очереди 7–10k.
+upload'ится. В Nether `WorldProviderHell.doesXZShowFog()` включает короткий
+LINEAR fog: `fogEnd = min(farPlaneDistance, 192) * 0.5` = 96 блоков при RD 32;
+плюс `FOG_PLANE_OFFSET` 12 → cutoff 108, ~6.75 чанка. Это основная часть
+очереди 7–10k.
 
 Риск: секция за туманом появится на 1–3 кадра позже при входе в fog-радиус.
 Fog её скрывает; near-first FIFO и 4 worker'а должны успеть. `canRebuild()` в

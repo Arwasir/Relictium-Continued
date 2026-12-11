@@ -151,8 +151,10 @@ backup `.bak-20261211-1947`. `compileJava` + `reobfJar` SUCCESS; клиент н
   `[QUEUE] rebuild=0`: `add` тратит время на пустые секции.
 - `[CULL] 22:06:12 search=10.41 visible=23 939 rendered=3 920`.
 - `[QUEUE] 22:04:28 rebuild=7 296`, `22:04:43 rebuild=10 918`; fog occlusion
-  включён, Nether EXP2. Число `19593` в текущем логе/docs не найдено — не
-  использовать как факт.
+  включён. В Nether 1.12.2 `WorldProviderHell.doesXZShowFog()` возвращает
+  `true`, поэтому `setupFog(0)` ставит LINEAR `fogEnd = min(farPlaneDistance,
+  192) * 0.5` = 96 блоков при RD 32; с `FOG_PLANE_OFFSET` 12 — cutoff 108.
+  Число `19593` в текущем логе/docs не найдено — не использовать как факт.
 
 **Async BFS не внедрялся.** Причины — контракт Oculus, а не оценка «сложно»:
 `MixinChunkGraphCuller` инжектится в `computeVisible` RETURN и читает готовый
