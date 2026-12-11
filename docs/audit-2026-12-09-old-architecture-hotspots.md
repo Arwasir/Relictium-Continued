@@ -235,14 +235,18 @@ backup `.bak-20261211-2032`. **`verified 2026-12-11`:** Nether
 
 **Чистая сессия 21:04–21:09 — load benchmark, `verified 2026-12-11`:**
 
-- Новый мир 21:07:35; Nether 21:07:43–21:08:36 (53 с); quit 21:09:10.
-- `[FRAME] avg=5.67–7.96 ms` (125–176 fps) на первичной загрузке; 4–10 ms
-  спайки 765/856; 20+ ms — tick/save/quit; `Can't keep up! 3638 ms`,
-  `rebuild=14118`, `build n=6295`.
-- `[CULL]` overworld: `visible=373/24186`; `9130/13202 add=29.86` при GC
-  90 ms; `13166/24899 add=2.27`. В Nether `[CULL]` не сработал (53 с).
-- `present ≤1.5 ms`. 125–176 fps — загрузка нового мира, не steady state;
-  для 400 fps нужен 60 с Nether после `rebuild=0`.
+- Тот же тестовый мир `New World` (не новый сейв) 21:07:35; Nether
+  21:07:43–21:08:36 (53 с); quit 21:09:10.
+- `[FRAME] avg=5.67–7.96 ms` (125–176 fps) на перестройке после dimension
+  switch; 4–10 ms спайки 765/856; 20+ ms — tick/save/quit;
+  `Can't keep up! 3638 ms`, `rebuild=14118`, `build n=6295`.
+- `[CULL] 21:07:58 visible=373/24186 add=0.24` — fog-фильтр в Nether;
+  `[QUEUE] rebuild=14118` в 21:08:40 — overworld после выхода из Nether
+  (21:08:36). `9130/13202 add=29.86` в 21:08:29 — GC 90 ms;
+  `13166/24899 add=2.27`.
+- `present ≤1.5 ms`. 125–176 fps — перестройка уже сгенерированного мира
+  после dimension switch, не steady state; для 400 fps нужен 60 с Nether
+  после `rebuild=0`.
 
 ---
 
