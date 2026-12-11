@@ -184,6 +184,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
                 this.fogRenderCutoff = Math.max(FOG_PLANE_MIN_DISTANCE, dist * dist);
             }
         }
+
+        // Keep the culler's returned list aligned with the same XZ fog plane used by
+        // addChunk(). The BFS still marks every visited node for isSectionVisible().
+        this.culler.setFogCulling(this.useFogCulling, this.fogRenderCutoff);
     }
 
     private void iterateChunks(FrustumExtended frustum, int frame, boolean spectator) {

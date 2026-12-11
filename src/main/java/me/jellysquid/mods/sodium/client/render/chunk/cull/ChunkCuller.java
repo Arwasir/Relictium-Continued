@@ -13,5 +13,11 @@ public interface ChunkCuller {
     void onSectionLoaded(int x, int y, int z, int id);
     void onSectionUnloaded(int x, int y, int z);
 
+    /**
+     * Applies the same XZ fog plane that the render-list pass uses. Sections beyond it are
+     * still traversed and marked visible, but are not returned by {@link #computeVisible}.
+     */
+    void setFogCulling(boolean enabled, double cutoffSq);
+
     boolean isSectionVisible(int x, int y, int z);
 }

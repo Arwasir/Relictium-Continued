@@ -46,6 +46,10 @@ public class ChunkGraphCuller implements ChunkCuller {
      */
     private int lastCandidateCount;
 
+    private boolean useFogCulling;
+    private double fogCutoffSq;
+    private double fogCameraX, fogCameraZ;
+
     // TEMPORARY diagnostics for [CULL]; no behavior change.
     private boolean lastSearchUsedFallback;
     private int lastFallbackCount;
@@ -70,6 +74,23 @@ public class ChunkGraphCuller implements ChunkCuller {
 
     public int getLastCandidateCount() {
         return this.lastCandidateCount;
+    }
+
+    @Override
+    public void setFogCulling(boolean enabled, double cutoffSq) {
+        this.useFogCulling = enabled;
+        this.fogCutoffSq = cutoffSq;
+    }
+
+    private boolean isWithinFog(ChunkGraphNode node) {
+        if (!this.useFogCulling) {
+            return true;
+        }
+
+        double dx = (node.getOriginX() + 8.0D) - this.fogCameraX;
+        double dz = (node.getOriginZ() + 8.0D) - this.fogCameraZ;
+
+        return (dx * dx) + (dz * dz) < this.fogCutoffSq;
     }
 
     @Override
@@ -136,6 +157,8 @@ public class ChunkGraphCuller implements ChunkCuller {
 
         this.visible.clear();
         this.renderableIds.clear();
+        this.fogCameraX = cameraPos.x;
+        this.fogCameraZ = cameraPos.z;
         this.lastSearchUsedFallback = false;
         this.lastFallbackCount = 0;
 
@@ -163,7 +186,7 @@ public class ChunkGraphCuller implements ChunkCuller {
 
             this.visible.add(rootNode);
 
-            if (rootNode.isRenderable()) {
+            if (rootNode.isRenderable() && this.isWithinFog(rootNode)) {
                 this.renderableIds.add(rootNode.getId());
             }
         } else {
@@ -194,7 +217,7 @@ public class ChunkGraphCuller implements ChunkCuller {
             for (ChunkGraphNode node : bestNodes) {
                 this.visible.add(node);
 
-                if (node.isRenderable()) {
+                if (node.isRenderable() && this.isWithinFog(node)) {
                     this.renderableIds.add(node.getId());
                 }
             }
@@ -220,7 +243,7 @@ public class ChunkGraphCuller implements ChunkCuller {
 
         this.visible.add(node);
 
-        if (node.isRenderable()) {
+        if (node.isRenderable() && this.isWithinFog(node)) {
             this.renderableIds.add(node.getId());
         }
     }
