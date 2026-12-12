@@ -3,12 +3,9 @@ package me.jellysquid.mods.sodium.client.util;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 
-import net.minecraft.profiler.Profiler;
-
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -42,7 +39,14 @@ public final class FrameProfiler {
     public static final int PARTICLES = 19;
 
     public static final int PASS_BASE = 20;
-    private static final int SECTION_COUNT = PASS_BASE + BlockRenderPass.COUNT;
+    // TEMPORARY [TICK]: append after the pass slots. Scheduled work is outside runTick.
+    public static final int TASKS = PASS_BASE + BlockRenderPass.COUNT;
+    public static final int TICK_TEXTURES = TASKS + 1;
+    public static final int TICK_ENTITIES = TASKS + 2;
+    public static final int TICK_SOUND = TASKS + 3;
+    public static final int TICK_WORLD = TASKS + 4;
+    public static final int TICK_PARTICLES = TASKS + 5;
+    private static final int SECTION_COUNT = TICK_PARTICLES + 1;
 
     private static final boolean ENABLED = Boolean.getBoolean("relictium.frameProfiler");
     private static final long REPORT_INTERVAL = 5_000_000_000L;
@@ -144,6 +148,7 @@ public final class FrameProfiler {
             frameStart = System.nanoTime();
 
             Arrays.fill(CURRENT, 0L);
+            ticks = 0;
 
             if (windowStart == 0L) {
                 windowStart = frameStart;
@@ -164,6 +169,13 @@ public final class FrameProfiler {
         }
 
         long duration = now - frameStart;
+
+        if (CURRENT[TICK] > worstTick[TICK]) {
+            System.arraycopy(CURRENT, 0, worstTick, 0, SECTION_COUNT);
+            worstTicks = ticks;
+            worstFrame = duration;
+            worstOffset = now - windowStart;
+        }
 
         TOTALS[FRAME] += duration;
 
@@ -191,6 +203,7 @@ public final class FrameProfiler {
     }
 
     private static void report(long now) {
+        reportTick();
         double frameCount = Math.max(1, frames);
         double frameAverage = average(FRAME, frameCount);
         double updateAverage = average(UPDATE, frameCount);
@@ -262,38 +275,31 @@ public final class FrameProfiler {
         DIRECT_BYTES.reset();
     }
 
-    // TEMPORARY tick-section diagnostic (cleanup with the [TICK] tag). The vanilla
-    // Profiler is normally enabled only while the F3 chart is open; the mixin enables it for
-    // the diagnostic run and this prints the top runTick sections on slow client ticks.
-    private static long lastTickSectionLog;
+    // TEMPORARY [TICK]: one coherent sample, not independent phase maxima.
+    private static final long[] worstTick = new long[SECTION_COUNT];
+    private static int ticks, worstTicks;
+    private static long worstFrame, worstOffset;
 
-    public static void logTickSections(Profiler profiler, long tickNanos) {
-        long now = System.nanoTime();
+    public static void endTick(long start) {
+        if (ENABLED) {
+            add(TICK, start);
+            ticks++;
+        }
+    }
 
-        if (now - lastTickSectionLog < 5_000_000_000L) {
+    private static void reportTick() {
+        if (worstTick[TICK] == 0L) {
             return;
         }
-
-        List<Profiler.Result> results = profiler.getProfilingData("root.tick");
-
-        if (results.size() <= 1) {
-            return;
-        }
-
-        lastTickSectionLog = now;
-
-        StringBuilder line = new StringBuilder("[TICK] ")
-                .append(format(tickNanos / NANOS_PER_MILLI)).append("ms");
-
-        int count = Math.min(6, results.size() - 1);
-
-        for (int i = 1; i <= count; i++) {
-            Profiler.Result result = results.get(i);
-            line.append(' ').append(result.profilerName)
-                    .append('=').append(format(result.usePercentage)).append('%');
-        }
-
-        Relictium.logger().info(line.toString());
+        long rest = worstTick[TICK] - worstTick[TICK_TEXTURES] - worstTick[TICK_ENTITIES]
+                - worstTick[TICK_SOUND] - worstTick[TICK_WORLD] - worstTick[TICK_PARTICLES];
+        Relictium.logger().info("[TICK] offset={}ms frame={} n={} tick={} textures={} entities={} sound={} world={} particles={} rest={} tasks={} tasksMax={}ms",
+                format(worstOffset / NANOS_PER_MILLI), format(worstFrame / NANOS_PER_MILLI), worstTicks,
+                format(worstTick[TICK] / NANOS_PER_MILLI), format(worstTick[TICK_TEXTURES] / NANOS_PER_MILLI),
+                format(worstTick[TICK_ENTITIES] / NANOS_PER_MILLI), format(worstTick[TICK_SOUND] / NANOS_PER_MILLI),
+                format(worstTick[TICK_WORLD] / NANOS_PER_MILLI), format(worstTick[TICK_PARTICLES] / NANOS_PER_MILLI),
+                format(rest / NANOS_PER_MILLI), format(worstTick[TASKS] / NANOS_PER_MILLI), format(MAXIMA[TASKS] / NANOS_PER_MILLI));
+        worstTick[TICK] = 0L;
     }
 
     /**
