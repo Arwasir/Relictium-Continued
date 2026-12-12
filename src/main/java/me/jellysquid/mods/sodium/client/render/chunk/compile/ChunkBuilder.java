@@ -459,7 +459,13 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                     continue;
                 } finally {
                     ChunkBuilder.this.activeWorkers.decrementAndGet();
-                    FrameProfiler.endBuild(buildStart);
+                    // TEMPORARY [FRAME]: include cancelled attempts that reached performBuild.
+                    if (FrameProfiler.isEnabled()) {
+                        FrameProfiler.endBuild(buildStart, job.task instanceof ChunkRenderRebuildTask ? FrameProfiler.BuildKind.REBUILD
+                                : job.task instanceof ChunkRenderTranslucencySortTask ? FrameProfiler.BuildKind.SORT
+                                : job.task instanceof ChunkRenderEmptyBuildTask ? FrameProfiler.BuildKind.EMPTY
+                                : FrameProfiler.BuildKind.OTHER);
+                    }
                     job.task.releaseResources();
                 }
 

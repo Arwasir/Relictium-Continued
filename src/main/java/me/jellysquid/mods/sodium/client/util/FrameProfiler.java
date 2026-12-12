@@ -59,12 +59,18 @@ public final class FrameProfiler {
     private static final int MAX_HITCH_REPORTS = 2;
     private static int hitchReports;
 
-    private static final LongAdder BUILD_TOTAL = new LongAdder();
-    private static final LongAdder BUILD_COUNT = new LongAdder();
+    // TEMPORARY [FRAME] split: count completed worker attempts, not submissions.
+    public enum BuildKind {
+        REBUILD, SORT, EMPTY, OTHER;
+
+        private final AtomicLong count = new AtomicLong();
+        private final AtomicLong nanos = new AtomicLong();
+    }
     private static final AtomicLong BUILD_MAX = new AtomicLong();
     private static final LongAdder DIRECT_BYTES = new LongAdder();
 
     private static int frames;
+    private static long searches, candidates, visibleIds;
     private static long windowStart;
     private static long frameStart;
 
@@ -120,15 +126,27 @@ public final class FrameProfiler {
         return ENABLED ? System.nanoTime() : 0L;
     }
 
+    public static void recordCull(int visited, int returned) {
+        if (ENABLED) {
+            searches++;
+            candidates += visited;
+            visibleIds += returned;
+        }
+    }
+
     public static void endBuild(long start) {
+        endBuild(start, BuildKind.OTHER);
+    }
+
+    public static void endBuild(long start, BuildKind kind) {
         if (!ENABLED || start == 0L) {
             return;
         }
 
         long duration = System.nanoTime() - start;
 
-        BUILD_TOTAL.add(duration);
-        BUILD_COUNT.increment();
+        kind.nanos.addAndGet(duration);
+        kind.count.incrementAndGet();
 
         long previous;
 
@@ -238,7 +256,17 @@ public final class FrameProfiler {
                 format(tickAverage), format(presentAverage), format(entityAverage), format(particleAverage),
                 format(otherAverage));
 
-        long builds = BUILD_COUNT.sum();
+        long builds = 0L, buildNanos = 0L;
+        long buildMax = BUILD_MAX.getAndSet(0L);
+        StringBuilder split = new StringBuilder();
+        for (BuildKind kind : BuildKind.values()) {
+            long count = kind.count.getAndSet(0L);
+            long nanos = kind.nanos.getAndSet(0L);
+            builds += count;
+            buildNanos += nanos;
+            split.append(' ').append(kind.name()).append('=').append(count)
+                    .append('/').append(format(nanos / NANOS_PER_MILLI)).append("ms");
+        }
 
         long directCount = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getCount() : -1L;
         long directBytes = DIRECT_BUFFER_POOL != null ? DIRECT_BUFFER_POOL.getMemoryUsed() : 0L;
@@ -249,14 +277,15 @@ public final class FrameProfiler {
         long heapUsed = runtime.totalMemory() - runtime.freeMemory();
 
         Relictium.logger().info("[FRAME] build avg={}ms n={} max={}ms | direct=+{} MiB | spikes(4-10/10-20/20+ms)={}/{}/{} | "
-                        + "heap={}MiB directPool={}buf/{}MiB mappedPool={}buf/{}MiB",
-                builds == 0L ? "0.00" : format(BUILD_TOTAL.sum() / (double) builds / NANOS_PER_MILLI),
-                builds, format(BUILD_MAX.get() / NANOS_PER_MILLI),
+                        + "heap={}MiB directPool={}buf/{}MiB mappedPool={}buf/{}MiB | tasks(n/ms){} | searches={} candidates={} ids={}",
+                builds == 0L ? "0.00" : format(buildNanos / (double) builds / NANOS_PER_MILLI),
+                builds, format(buildMax / NANOS_PER_MILLI),
                 format(DIRECT_BYTES.sum() / 1048576.0),
                 spike4, spike10, spike20,
                 format(heapUsed / 1048576.0),
                 directCount, format(directBytes / 1048576.0),
-                mappedCount, format(mappedBytes / 1048576.0));
+                mappedCount, format(mappedBytes / 1048576.0), split.toString(), searches, candidates, visibleIds);
+        searches = candidates = visibleIds = 0L;
 
         Arrays.fill(TOTALS, 0L);
         Arrays.fill(MAXIMA, 0L);
@@ -269,9 +298,6 @@ public final class FrameProfiler {
         frames = 0;
         windowStart = now;
 
-        BUILD_TOTAL.reset();
-        BUILD_COUNT.reset();
-        BUILD_MAX.set(0L);
         DIRECT_BYTES.reset();
     }
 

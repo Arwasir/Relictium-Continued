@@ -1,7 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk;
 
-import it.unimi.dsi.fastutil.ints.IntIterator;
-import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -193,7 +192,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private void iterateChunks(FrustumExtended frustum, int frame, boolean spectator) {
         long searchStart = FrameProfiler.begin();
         long searchStartNanos = System.nanoTime();
-        IntList list = this.culler.computeVisible(new Vec3d(cameraX, cameraY, cameraZ), frustum, frame, spectator);
+        IntArrayList list = this.culler.computeVisible(new Vec3d(cameraX, cameraY, cameraZ), frustum, frame, spectator);
         this.cullSearchNanos = System.nanoTime() - searchStartNanos;
         FrameProfiler.add(FrameProfiler.CULL_SEARCH, searchStart);
 
@@ -205,19 +204,18 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             this.cullCandidateCount = this.cullVisibleCount;
         }
 
-        IntIterator it = list.iterator();
-
         long addStart = FrameProfiler.begin();
         long addStartNanos = System.nanoTime();
 
-        while (it.hasNext()) {
-            ChunkRenderContainer<T> render = this.renders.get(it.nextInt());
-
-            this.addChunk(render);
+        int[] ids = list.elements();
+        for (int i = 0, count = list.size(); i < count; i++) {
+            this.addChunk(this.renders.get(ids[i]));
         }
 
         this.cullAddNanos = System.nanoTime() - addStartNanos;
         FrameProfiler.add(FrameProfiler.CULL_ADD, addStart);
+        // TEMPORARY [FRAME]: normalize search/add by actual input sizes.
+        FrameProfiler.recordCull(this.cullCandidateCount, this.cullVisibleCount);
     }
 
     // TEMPORARY diagnostic (cleanup with the [CULL] tag).
@@ -262,7 +260,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         // allowed to schedule a translucency sort. Skip them before the rebuild /
         // fog / render-list work; a section that still needs a rebuild must pass
         // through so it can be queued.
-        if (render.isEmpty() && !render.needsRebuild()) {
+        boolean empty = render.isEmpty();
+        boolean rebuild = render.needsRebuild();
+        if (empty && !rebuild) {
             return;
         }
 
@@ -274,7 +274,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             return;
         }
 
-        if (render.needsRebuild() && render.canRebuild()) {
+        // Only walk neighboring columns for actual scheduling candidates. Oculus
+        // redirects both canRebuild calls to suppress work during shadow passes.
+        if (rebuild && render.canRebuild()) {
             render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
 
             if (!this.alwaysDeferChunkUpdates && render.needsImportantRebuild()) {
@@ -282,18 +284,18 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             } else {
                 this.rebuildQueue.enqueue(render);
             }
-        } else if (render.canRebuild() && !render.getData().isEmpty()
-                && render.shouldRebuildForTranslucents()
+        } else if (!rebuild && render.shouldRebuildForTranslucents()
                 && !render.isSortQueued()
                 && render.getSquaredDistance(this.cameraX, this.cameraY, this.cameraZ) < this.translucencyBlockRenderDistance
                 && render.needsTranslucencySort(this.cameraX, this.cameraY, this.cameraZ, this.translucencySortThresholdSq)
+                && render.canRebuild()
                 && render.scheduleSort(false)) {
             render.setSortQueued(true);
             render.markTranslucencySort(this.cameraX, this.cameraY, this.cameraZ);
             this.sortQueue.enqueue(render);
         }
 
-        if (!render.isEmpty()) {
+        if (!empty) {
             this.addChunkToRenderLists(render);
             this.addEntitiesToRenderLists(render);
         }
