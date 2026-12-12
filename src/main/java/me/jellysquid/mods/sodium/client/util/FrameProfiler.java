@@ -3,9 +3,12 @@ package me.jellysquid.mods.sodium.client.util;
 import io.themade4.relictium.Relictium;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 
+import net.minecraft.profiler.Profiler;
+
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -257,6 +260,40 @@ public final class FrameProfiler {
         BUILD_COUNT.reset();
         BUILD_MAX.set(0L);
         DIRECT_BYTES.reset();
+    }
+
+    // TEMPORARY tick-section diagnostic (cleanup with the [TICK] tag). The vanilla
+    // Profiler is normally enabled only while the F3 chart is open; the mixin enables it for
+    // the diagnostic run and this prints the top runTick sections on slow client ticks.
+    private static long lastTickSectionLog;
+
+    public static void logTickSections(Profiler profiler, long tickNanos) {
+        long now = System.nanoTime();
+
+        if (now - lastTickSectionLog < 5_000_000_000L) {
+            return;
+        }
+
+        List<Profiler.Result> results = profiler.getProfilingData("root.tick");
+
+        if (results.size() <= 1) {
+            return;
+        }
+
+        lastTickSectionLog = now;
+
+        StringBuilder line = new StringBuilder("[TICK] ")
+                .append(format(tickNanos / NANOS_PER_MILLI)).append("ms");
+
+        int count = Math.min(6, results.size() - 1);
+
+        for (int i = 1; i <= count; i++) {
+            Profiler.Result result = results.get(i);
+            line.append(' ').append(result.profilerName)
+                    .append('=').append(format(result.usePercentage)).append('%');
+        }
+
+        Relictium.logger().info(line.toString());
     }
 
     /**
