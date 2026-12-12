@@ -38,7 +38,7 @@ public class ChunkGraphCuller implements ChunkCuller {
     private boolean useOcclusionCulling;
 
     private int activeFrame = 0;
-    private int centerChunkX, centerChunkY, centerChunkZ;
+    private int centerChunkX, centerChunkZ;
 
     /**
      * Number of nodes visited by the last BFS, including empty sections without a pending
@@ -98,6 +98,10 @@ public class ChunkGraphCuller implements ChunkCuller {
         this.initSearch(cameraPos, frustum, frame, spectator);
 
         ChunkGraphIterationQueue queue = this.visible;
+        int minX = this.centerChunkX - this.renderDistance;
+        int maxX = this.centerChunkX + this.renderDistance;
+        int minZ = this.centerChunkZ - this.renderDistance;
+        int maxZ = this.centerChunkZ + this.renderDistance;
 
         for (int i = 0; i < queue.size(); i++) {
             ChunkGraphNode node = queue.getNode(i);
@@ -113,27 +117,29 @@ public class ChunkGraphCuller implements ChunkCuller {
                 continue;
             }
 
-            if ((connections & DIRECTION_DOWN) != 0 && this.isWithinRenderDistance(node.adjacentDown)) {
+            // Both the root and fallback seeds are inside the XZ square. A unit step
+            // can cross only the edge it points towards; vertical steps cannot leave it.
+            if ((connections & DIRECTION_DOWN) != 0) {
                 this.bfsEnqueue(node.adjacentDown, EnumFacing.UP.ordinal(), cullData);
             }
 
-            if ((connections & DIRECTION_UP) != 0 && this.isWithinRenderDistance(node.adjacentUp)) {
+            if ((connections & DIRECTION_UP) != 0) {
                 this.bfsEnqueue(node.adjacentUp, EnumFacing.DOWN.ordinal(), cullData);
             }
 
-            if ((connections & DIRECTION_NORTH) != 0 && this.isWithinRenderDistance(node.adjacentNorth)) {
+            if ((connections & DIRECTION_NORTH) != 0 && node.getChunkZ() > minZ) {
                 this.bfsEnqueue(node.adjacentNorth, EnumFacing.SOUTH.ordinal(), cullData);
             }
 
-            if ((connections & DIRECTION_SOUTH) != 0 && this.isWithinRenderDistance(node.adjacentSouth)) {
+            if ((connections & DIRECTION_SOUTH) != 0 && node.getChunkZ() < maxZ) {
                 this.bfsEnqueue(node.adjacentSouth, EnumFacing.NORTH.ordinal(), cullData);
             }
 
-            if ((connections & DIRECTION_WEST) != 0 && this.isWithinRenderDistance(node.adjacentWest)) {
+            if ((connections & DIRECTION_WEST) != 0 && node.getChunkX() > minX) {
                 this.bfsEnqueue(node.adjacentWest, EnumFacing.EAST.ordinal(), cullData);
             }
 
-            if ((connections & DIRECTION_EAST) != 0 && this.isWithinRenderDistance(node.adjacentEast)) {
+            if ((connections & DIRECTION_EAST) != 0 && node.getChunkX() < maxX) {
                 this.bfsEnqueue(node.adjacentEast, EnumFacing.WEST.ordinal(), cullData);
             }
         }
@@ -141,13 +147,6 @@ public class ChunkGraphCuller implements ChunkCuller {
         this.lastCandidateCount = this.visible.size();
 
         return this.renderableIds;
-    }
-
-    private boolean isWithinRenderDistance(ChunkGraphNode adj) {
-        int x = Math.abs(adj.getChunkX() - this.centerChunkX);
-        int z = Math.abs(adj.getChunkZ() - this.centerChunkZ);
-
-        return x <= this.renderDistance && z <= this.renderDistance;
     }
 
     private void initSearch(Vec3d cameraPos, FrustumExtended frustum, int frame, boolean spectator) {
@@ -171,7 +170,6 @@ public class ChunkGraphCuller implements ChunkCuller {
         int chunkZ = blockZ >> 4;
 
         this.centerChunkX = chunkX;
-        this.centerChunkY = chunkY;
         this.centerChunkZ = chunkZ;
 
         ChunkGraphNode rootNode = this.getNode(chunkX, chunkY, chunkZ);

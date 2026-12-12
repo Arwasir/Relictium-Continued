@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Arrays;
 
 public class ChunkGraphIterationQueue {
-    private int[] positions;
     private ChunkGraphNode[] nodes;
 
     private int pos;
@@ -16,7 +15,6 @@ public class ChunkGraphIterationQueue {
     }
 
     public ChunkGraphIterationQueue(int capacity) {
-        this.positions = new int[capacity];
         this.nodes = new ChunkGraphNode[capacity];
 
         this.capacity = capacity;
@@ -29,14 +27,12 @@ public class ChunkGraphIterationQueue {
             this.resize();
         }
 
-        this.positions[i] = node.getId();
         this.nodes[i] = node;
     }
 
     private void resize() {
         this.capacity *= 2;
 
-        this.positions = Arrays.copyOf(this.positions, this.capacity);
         this.nodes = Arrays.copyOf(this.nodes, this.capacity);
     }
 
@@ -53,6 +49,11 @@ public class ChunkGraphIterationQueue {
     }
 
     public IntArrayList getOrderedIdList() {
-        return IntArrayList.wrap(this.positions, this.pos);
+        // Compatibility accessor. The culler collects only renderable IDs during BFS.
+        IntArrayList ids = new IntArrayList(this.pos);
+        for (int i = 0; i < this.pos; i++) {
+            ids.add(this.nodes[i].getId());
+        }
+        return ids;
     }
 }
